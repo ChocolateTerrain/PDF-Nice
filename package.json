@@ -9,7 +9,8 @@
     "dev:web": "node esbuild.config.mjs web",
     "typecheck": "tsc",
     "test": "vitest run",
-    "test:e2e": "node test/e2e/viewer.e2e.mjs"
+    "test:e2e": "node test/e2e/viewer.e2e.mjs",
+    "version-bump": "node scripts/version.mjs"
   },
   "author": "",
   "license": "MIT",

@@ -33,7 +33,12 @@ const ctx = await esbuild.context({
 await ctx.rebuild();
 const { port } = await ctx.serve({ servedir: path.join(root, "dev"), port: 0 });
 
-const browser = await puppeteer.launch({ executablePath: chrome, headless: true });
+const browser = await puppeteer.launch({
+  executablePath: chrome,
+  headless: true,
+  // GitHub's Linux runners cannot use Chrome's sandbox.
+  args: process.env.CI ? ["--no-sandbox"] : [],
+});
 const failures = [];
 const check = (name, ok, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
