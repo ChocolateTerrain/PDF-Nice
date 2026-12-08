@@ -10,16 +10,17 @@ export interface CopyTemplate {
 /** What a copied link shows: p.3, "paper, p.3", "paper", or `displayTemplate`. */
 export type LinkDisplay = "page" | "name-page" | "name" | "custom";
 
+/** Order here is the order in the toolbar and settings dropdowns. */
 export const LINK_DISPLAY_PRESETS: Record<Exclude<LinkDisplay, "custom">, { label: string; template: string }> = {
-  page: { label: "p.3", template: "p.{{pageLabel}}" },
-  "name-page": { label: "Name, p.3", template: "{{file.basename}}, p.{{pageLabel}}" },
-  name: { label: "Name", template: "{{file.basename}}" },
+  page: { label: "Page", template: "p.{{pageLabel}}" },
+  name: { label: "File name", template: "{{file.basename}}" },
+  "name-page": { label: "Page + file name", template: "{{file.basename}}, p.{{pageLabel}}" },
 };
 
 export const LINK_DISPLAY_LABELS: Record<LinkDisplay, string> = {
-  page: "Page (p.3)",
-  "name-page": "Name and page (paper, p.3)",
-  name: "Name (paper)",
+  page: LINK_DISPLAY_PRESETS.page.label,
+  name: LINK_DISPLAY_PRESETS.name.label,
+  "name-page": LINK_DISPLAY_PRESETS["name-page"].label,
   custom: "Custom",
 };
 
