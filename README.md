@@ -51,6 +51,24 @@ switching leaves with the public API. The viewer runs in a plain browser too
    annotation layer, rotation, password-protected PDFs.
 4. Non-embedded fonts and CJK text: bundle pdf.js's standard fonts and CMaps.
 
+## Installing with BRAT
+
+1. Install **BRAT** from Obsidian's community plugins.
+2. Run "BRAT: Add a beta plugin for testing" and enter `ChocolateTerrain/PDF-Nice`.
+3. To try a pull request before it is merged, pick its pre-release version
+   (e.g. `0.2.0-beta.1`, linked in the PR) with "Add a beta plugin with frozen version".
+
+## Releasing
+
+Releases are built by GitHub Actions from a tag; nothing is uploaded by hand.
+
+- Pull request: push a tag `X.Y.Z-beta.N` on the PR branch. This creates a pre-release to try in BRAT.
+- After merging: `npm run version-bump X.Y.Z` for the next version if needed, then tag
+  `X.Y.Z` on `main`. This creates a full release.
+
+The part of the tag before `-` must match `version` in `manifest.json`; the workflow
+checks this and stamps the full tag into the released `manifest.json`.
+
 ## Development
 
 ```sh

@@ -1,0 +1,45 @@
+name: Release
+
+# Push a tag to publish a release that BRAT (and Obsidian) can install:
+#   0.2.0          -> release
+#   0.2.0-beta.1   -> pre-release (for trying out a pull request in BRAT)
+# The part before "-" must equal "version" in manifest.json.
+on:
+  push:
+    tags: ["[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+
+      - name: Stamp the tag's version into manifest.json
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          BASE="${TAG%%-*}"
+          MANIFEST_VERSION=$(node -p "require('./manifest.json').version")
+          if [ "$BASE" != "$MANIFEST_VERSION" ]; then
+            echo "::error::Tag $TAG does not match manifest.json version $MANIFEST_VERSION"
+            exit 1
+          fi
+          node -e "const fs=require('fs');const m=JSON.parse(fs.readFileSync('manifest.json'));m.version=process.argv[1];fs.writeFileSync('manifest.json',JSON.stringify(m,null,2)+'\n')" "$TAG"
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          FLAGS="--generate-notes --title $TAG"
+          case "$TAG" in *-*) FLAGS="$FLAGS --prerelease";; esac
+          gh release create "$TAG" main.js manifest.json styles.css $FLAGS
