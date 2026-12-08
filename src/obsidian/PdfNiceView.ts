@@ -6,7 +6,7 @@ import { normalizeText, renderTemplate, type TemplateVars } from "../core/text";
 import type PdfNicePlugin from "../main";
 import { PdfViewer, type HighlightSpec, type SelectionInfo } from "../viewer/PdfViewer";
 import { collectBacklinkHighlights, type BacklinkData } from "./backlinks";
-import { type CopyTemplate, displayTemplateOf, LINK_DISPLAY_PRESETS, type LinkDisplay } from "./settings";
+import { type CopyTemplate, displayTemplateOf, LINK_DISPLAY_LABELS, type LinkDisplay } from "./settings";
 
 export const VIEW_TYPE = "pdf-nice";
 
@@ -161,8 +161,7 @@ export class PdfNiceView extends FileView {
       cls: "dropdown pdfnice-template-select",
       attr: { "aria-label": "Link text" },
     });
-    for (const [k, v] of Object.entries(LINK_DISPLAY_PRESETS)) this.displaySelect.createEl("option", { text: v.label, value: k });
-    this.displaySelect.createEl("option", { text: "Custom", value: "custom" });
+    for (const [k, label] of Object.entries(LINK_DISPLAY_LABELS)) this.displaySelect.createEl("option", { text: label, value: k });
     this.displaySelect.addEventListener("change", async () => {
       this.plugin.settings.linkDisplay = this.displaySelect!.value as LinkDisplay;
       await this.plugin.saveSettings();

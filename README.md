@@ -42,7 +42,7 @@ switching leaves with the public API. The viewer runs in a plain browser too
   "Insert selection into last note". You can bind any of them to a hotkey.
 - **Selections across a page break** become one link: `#page=3&selection=40,10,2,7&endpage=4`
   (an extension; PDF++ cannot select across pages).
-- **Link text**: "p.3", "paper, p.3", "paper" or your own template, picked in the toolbar or in settings.
+- **Link text**: "Page" (p.3), "File name" (paper), "Page + file name" (paper, p.3) or your own template, picked in the toolbar or in settings.
   "Copy link to current page" copies a page link without selecting anything.
 - **Colors**: right-click a color dot in the toolbar to edit, add or delete colors (also in settings).
   On first run the PDF++ palette is imported, so custom colors in old links still show; settings
