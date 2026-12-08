@@ -111,11 +111,27 @@ function domPoint(span: HTMLElement, charOffset: number): { node: Node; offset: 
 
 /** The DOM range for a selection, or null if the layer lacks the spans. */
 export function rangeForSelection(layer: HTMLElement, sel: PdfSelection): Range | null {
-  const begin = layer.querySelector<HTMLElement>(`[${IDX_ATTR}="${sel.beginIndex}"]`);
-  const end = layer.querySelector<HTMLElement>(`[${IDX_ATTR}="${sel.endIndex}"]`);
-  if (!begin || !end) return null;
-  const a = domPoint(begin, sel.beginOffset);
-  const b = domPoint(end, sel.endOffset);
+  // Empty text items have no span, and END_OF_PAGE points past the last one:
+  // snap to the nearest span inside the selection.
+  const spans = Array.from(layer.querySelectorAll<HTMLElement>(`[${IDX_ATTR}]`));
+  let begin: HTMLElement | undefined;
+  let beginOffset = 0;
+  let end: HTMLElement | undefined;
+  let endOffset = 0;
+  for (const s of spans) {
+    const i = spanIndex(s);
+    if (!begin && i >= sel.beginIndex) {
+      begin = s;
+      beginOffset = i === sel.beginIndex ? sel.beginOffset : 0;
+    }
+    if (i <= sel.endIndex) {
+      end = s;
+      endOffset = i === sel.endIndex ? sel.endOffset : textLength(s);
+    }
+  }
+  if (!begin || !end || spanIndex(begin) > spanIndex(end)) return null;
+  const a = domPoint(begin, beginOffset);
+  const b = domPoint(end, endOffset);
   const range = layer.ownerDocument.createRange();
   try {
     range.setStart(a.node, a.offset);

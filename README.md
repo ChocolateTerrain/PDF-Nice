@@ -27,7 +27,7 @@ API, then the internal view registry, and if that ever changes, it falls back to
 switching leaves with the public API. The viewer runs in a plain browser too
 (`npm run dev:web`), which shows it does not depend on Obsidian.
 
-## Features (v0.1)
+## Features (v0.2)
 
 - Own viewer: lazy page rendering, HiDPI, zoom (buttons, Ctrl+wheel, fit width or page),
   page labels, text selection, optional dark-mode inversion.
@@ -36,10 +36,18 @@ switching leaves with the public API. The viewer runs in a plain browser too
 - Copy link to selection: toolbar color dots, right-click menu, a command (you can bind a
   hotkey to it), and editable templates (`{{linkWithDisplay}}`, `{{text}}`, `{{pageLabel}}` …).
   Links follow your Obsidian link settings (wikilinks or Markdown links).
+- **Auto-copy** (toolbar toggle): every selection is copied right away in the copy format
+  picked in the toolbar and the active color. Picking another color or format re-copies it.
+- A **command per template** ("Copy selection as Quote", "… as Callout", …) and
+  "Insert selection into last note". You can bind any of them to a hotkey.
+- **Selections across a page break** become one link: `#page=3&selection=40,10,2,7&endpage=4`
+  (an extension; PDF++ cannot select across pages).
+- Right-click a highlight to **change its color** (this rewrites the link in the note) or to open the note.
 - Following a link scrolls to the selection and briefly highlights it.
 - Backlink highlights: text that notes link to is highlighted in its color. Clicking a
   highlight opens the note at the link; hovering shows a page preview.
 - PDF++ compatible: `page`, `selection`, `color`, `offset`, `rect`, and color names.
+  Colors can be edited, added and removed in settings.
 
 ## Roadmap
 

@@ -1,6 +1,6 @@
 {
   "name": "pdf-nice",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Self-contained PDF viewer plugin for Obsidian, compatible with PDF++ links",
   "main": "main.js",
   "scripts": {

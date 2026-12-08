@@ -3,7 +3,7 @@
  * `npm run dev:web`, then open http://localhost:8000 (styles.css is bundled into dist/main.css).
  */
 import "../styles.css";
-import { formatSubpath, parseSubpath } from "../src/core/subpath";
+import { formatSubpath, parseSubpath, splitAcrossPages } from "../src/core/subpath";
 import { PdfViewer, type HighlightSpec } from "../src/viewer/PdfViewer";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -12,6 +12,7 @@ const highlights = new Map<number, HighlightSpec[]>();
 
 const viewer = new PdfViewer($("viewer"), {
   onHighlightClick: (h) => (out.textContent = `Clicked highlight ${h.id}`),
+  onSelectionEnd: (info) => (out.dataset.selectionEnd = JSON.stringify(info)),
   onContextMenu: (e) => {
     if (viewer.getSelectionInfo()) e.preventDefault();
   },
@@ -39,7 +40,7 @@ document.addEventListener("drop", (e) => {
 document.addEventListener("selectionchange", () => {
   const info = viewer.getSelectionInfo();
   if (!info) return;
-  const subpath = formatSubpath({ page: info.page, selection: info.selection, color: "yellow" });
+  const subpath = formatSubpath({ page: info.page, endPage: info.endPage, selection: info.selection, color: "yellow" });
   out.textContent = `[[file.pdf${subpath}]]\n${info.text}`;
 });
 
@@ -50,9 +51,12 @@ $("go").addEventListener("click", () => {
 $("highlight").addEventListener("click", () => {
   const info = viewer.getSelectionInfo();
   if (!info) return;
-  const list = highlights.get(info.page) ?? [];
-  list.push({ id: `h${Date.now()}`, selection: info.selection, color: "rgb(234, 82, 82)" });
-  highlights.set(info.page, list);
+  const id = `h${Date.now()}`;
+  for (const seg of splitAcrossPages(info)) {
+    const list = highlights.get(seg.page) ?? [];
+    list.push({ id, selection: seg.selection, color: "rgb(234, 82, 82)" });
+    highlights.set(seg.page, list);
+  }
   viewer.setHighlights(new Map(highlights));
   document.getSelection()?.removeAllRanges();
 });

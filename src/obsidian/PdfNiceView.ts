@@ -1,5 +1,6 @@
 import { FileView, Keymap, Menu, Notice, type TFile, type WorkspaceLeaf, setIcon } from "obsidian";
 import { colorLinkValue, type PaletteColor } from "../core/colors";
+import { setLinkColor } from "../core/linkEdit";
 import { formatSubpath, parseSubpath } from "../core/subpath";
 import { normalizeText, renderTemplate, type TemplateVars } from "../core/text";
 import type PdfNicePlugin from "../main";
@@ -9,10 +10,15 @@ import type { CopyTemplate } from "./settings";
 
 export const VIEW_TYPE = "pdf-nice";
 
+const selectionKey = (i: SelectionInfo) => JSON.stringify([i.page, i.endPage, i.selection]);
+
 export class PdfNiceView extends FileView {
   viewer: PdfViewer | null = null;
   private loadToken = 0;
-  private colorButtons = new Map<string, HTMLElement>();
+  private templateSelect: HTMLSelectElement | null = null;
+  private autoCopyButton: HTMLButtonElement | null = null;
+  /** The selection auto-copy last copied, and with which color/template. */
+  private lastAutoCopy = "";
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -46,6 +52,7 @@ export class PdfNiceView extends FileView {
         b.addClass("clickable-icon");
       },
       onContextMenu: (evt) => this.onContextMenu(evt),
+      onSelectionEnd: (info) => this.onSelectionEnd(info),
       onHighlightClick: (h, evt) => void this.openBacklink(h, evt),
       onHighlightHover: (h, evt, el) => this.hoverBacklink(h, evt, el),
     });
@@ -108,14 +115,23 @@ export class PdfNiceView extends FileView {
     });
   }
 
-  // ------------------------------------------------------------ appearance
+  // ------------------------------------------------------------ toolbar & appearance
 
   applyAppearance(): void {
     const el = this.viewer?.el;
     if (!el) return;
-    el.style.setProperty("--pdfnice-highlight-opacity", String(this.plugin.settings.highlightOpacity));
-    el.toggleClass("pdfnice-invert", this.plugin.settings.invertInDarkMode && document.body.hasClass("theme-dark"));
+    const s = this.plugin.settings;
+    el.style.setProperty("--pdfnice-highlight-opacity", String(s.highlightOpacity));
+    el.toggleClass("pdfnice-invert", s.invertInDarkMode && document.body.hasClass("theme-dark"));
     this.renderColorButtons();
+
+    if (this.templateSelect) {
+      this.templateSelect.empty();
+      s.templates.forEach((t, i) => this.templateSelect!.createEl("option", { text: t.name, value: String(i) }));
+      this.templateSelect.value = String(s.defaultTemplateIndex);
+    }
+    this.autoCopyButton?.toggleClass("is-active", s.autoCopy);
+    this.autoCopyButton?.setAttribute("aria-pressed", String(s.autoCopy));
   }
 
   private buildToolbarExtras(): void {
@@ -123,6 +139,25 @@ export class PdfNiceView extends FileView {
     if (!extra) return;
     extra.empty();
     extra.createDiv({ cls: "pdfnice-palette" });
+
+    // Global copy format, shared with settings (the starred template).
+    this.templateSelect = extra.createEl("select", {
+      cls: "dropdown pdfnice-template-select",
+      attr: { "aria-label": "Copy format" },
+    });
+    this.templateSelect.addEventListener("change", async () => {
+      this.plugin.settings.defaultTemplateIndex = Number(this.templateSelect!.value);
+      await this.plugin.saveSettings();
+      this.recopyForAutoCopy();
+    });
+
+    this.autoCopyButton = extra.createEl("button", {
+      cls: "pdfnice-btn clickable-icon pdfnice-autocopy",
+      attr: { "aria-label": "Auto-copy selections" },
+    });
+    setIcon(this.autoCopyButton, "clipboard-copy");
+    this.autoCopyButton.addEventListener("click", () => void this.plugin.toggleAutoCopy());
+
     const copy = extra.createEl("button", { cls: "pdfnice-btn clickable-icon", attr: { "aria-label": "Copy link to selection" } });
     setIcon(copy, "link");
     copy.addEventListener("click", () => this.copySelection());
@@ -132,21 +167,20 @@ export class PdfNiceView extends FileView {
     const paletteEl = this.viewer?.toolbarExtraEl.querySelector<HTMLElement>(".pdfnice-palette");
     if (!paletteEl) return;
     paletteEl.empty();
-    this.colorButtons.clear();
     for (const color of this.plugin.settings.palette) {
       const b = paletteEl.createEl("button", {
         cls: "pdfnice-color",
-        attr: { "aria-label": `Copy link with ${color.name}` },
+        attr: { "aria-label": color.name },
       });
       b.style.setProperty("--pdfnice-color", color.hex);
       b.toggleClass("is-active", color.name === this.plugin.activeColorName);
       b.addEventListener("click", () => {
         this.plugin.activeColorName = color.name;
         this.plugin.refreshAppearance();
-        // A click with text selected copies right away.
+        // With text selected, copy again in the new color (this is also how
+        // auto-copy follows the color you pick).
         if (this.viewer?.getSelectionInfo()) this.copySelection(color);
       });
-      this.colorButtons.set(color.name, b);
     }
   }
 
@@ -188,12 +222,38 @@ export class PdfNiceView extends FileView {
     });
   }
 
-  // ------------------------------------------------------------ copying
+  /** Changes the color of a highlight by rewriting its link in the note. */
+  private async recolorBacklink(data: BacklinkData, color: PaletteColor): Promise<void> {
+    const file = this.app.vault.getFileByPath(data.sourcePath);
+    if (!file) return;
+    let ok = false;
+    await this.app.vault.process(file, (text) => {
+      const updated = setLinkColor(text, data.start, data.end, colorLinkValue(color));
+      ok = updated !== null;
+      return updated ?? text;
+    });
+    if (!ok) new Notice("Could not find the link in the note any more. Try again in a moment.");
+    // The metadata cache update refreshes the highlights.
+  }
+
+  // ------------------------------------------------------------ context menu
 
   private onContextMenu(evt: MouseEvent): void {
     const info = this.viewer?.getSelectionInfo();
-    if (!info) return;
-    evt.preventDefault();
+    if (info) {
+      evt.preventDefault();
+      this.selectionMenu(info).showAtMouseEvent(evt);
+      return;
+    }
+    const highlight = this.viewer?.highlightAt(evt);
+    const data = highlight?.data as BacklinkData | undefined;
+    if (highlight && data) {
+      evt.preventDefault();
+      this.highlightMenu(highlight, data).showAtMouseEvent(evt);
+    }
+  }
+
+  private selectionMenu(info: SelectionInfo): Menu {
     const s = this.plugin.settings;
     const active = this.plugin.activeColor();
     const menu = new Menu();
@@ -205,6 +265,12 @@ export class PdfNiceView extends FileView {
           .onClick(() => this.copy(info, active, tpl)),
       );
     });
+    menu.addItem((item) =>
+      item
+        .setTitle("Insert into last note")
+        .setIcon("file-input")
+        .onClick(() => this.insertIntoLastNote(info, active, this.plugin.defaultTemplate())),
+    );
     menu.addSeparator();
     for (const color of s.palette) {
       menu.addItem((item) =>
@@ -214,33 +280,118 @@ export class PdfNiceView extends FileView {
           .onClick(() => this.copy(info, color, this.plugin.defaultTemplate())),
       );
     }
-    menu.showAtMouseEvent(evt);
+    return menu;
+  }
+
+  private highlightMenu(h: HighlightSpec, data: BacklinkData): Menu {
+    const menu = new Menu();
+    menu.addItem((item) =>
+      item
+        .setTitle(`Open ${data.sourcePath.replace(/\.md$/, "")}`)
+        .setIcon("file-text")
+        .onClick((evt) => this.openBacklink(h, evt as MouseEvent)),
+    );
+    menu.addSeparator();
+    for (const color of this.plugin.settings.palette) {
+      const current = data.color?.toLowerCase() === colorLinkValue(color);
+      menu.addItem((item) =>
+        item
+          .setTitle(`Change color to ${color.name}`)
+          .setIcon(current ? "check" : "palette")
+          .setDisabled(current)
+          .onClick(() => this.recolorBacklink(data, color)),
+      );
+    }
+    return menu;
+  }
+
+  // ------------------------------------------------------------ copying
+
+  private onSelectionEnd(info: SelectionInfo): void {
+    if (!this.plugin.settings.autoCopy) return;
+    const key = this.autoCopyKey(info);
+    if (key === this.lastAutoCopy) return; // e.g. a click inside an existing selection
+    this.lastAutoCopy = key;
+    void this.copy(info, this.plugin.activeColor(), this.plugin.defaultTemplate(), true);
+  }
+
+  private autoCopyKey(info: SelectionInfo): string {
+    return selectionKey(info) + this.plugin.activeColorName + this.plugin.settings.defaultTemplateIndex;
+  }
+
+  /** After the copy format changes, auto-copy copies the current selection again. */
+  private recopyForAutoCopy(): void {
+    if (!this.plugin.settings.autoCopy) return;
+    const info = this.viewer?.getSelectionInfo();
+    if (info) this.onSelectionEnd(info);
   }
 
   /** Copies the current selection with the default template. Returns false if nothing is selected. */
-  copySelection(color: PaletteColor | null = this.plugin.activeColor()): boolean {
+  copySelection(color: PaletteColor | null = this.plugin.activeColor(), template = this.plugin.defaultTemplate()): boolean {
     const info = this.viewer?.getSelectionInfo();
     if (!info) {
       new Notice("Select some text in the PDF first.");
       return false;
     }
-    void this.copy(info, color, this.plugin.defaultTemplate());
+    this.lastAutoCopy = this.autoCopyKey(info);
+    void this.copy(info, color, template);
     return true;
   }
 
-  async copy(info: SelectionInfo, color: PaletteColor | null, template: CopyTemplate): Promise<void> {
+  /** Inserts the current selection at the cursor of the most recently used note. */
+  insertSelectionIntoLastNote(template = this.plugin.defaultTemplate()): boolean {
+    const info = this.viewer?.getSelectionInfo();
+    if (!info) {
+      new Notice("Select some text in the PDF first.");
+      return false;
+    }
+    this.insertIntoLastNote(info, this.plugin.activeColor(), template);
+    return true;
+  }
+
+  private insertIntoLastNote(info: SelectionInfo, color: PaletteColor | null, template: CopyTemplate): void {
+    const target = this.plugin.lastMarkdownView();
+    if (!target) {
+      new Notice("Open a note first; the quote goes where its cursor is.");
+      return;
+    }
+    const text = this.format(info, color, template, target.file?.path ?? "");
+    if (text === null) return;
+    target.editor.replaceSelection(text);
+    new Notice(`Inserted into ${target.file?.basename ?? "note"}`);
+  }
+
+  async copy(info: SelectionInfo, color: PaletteColor | null, template: CopyTemplate, auto = false): Promise<void> {
+    const text = this.format(info, color, template, this.plugin.lastMarkdownPath());
+    if (text === null) return;
+    await navigator.clipboard.writeText(text);
+    const what = color ? `${template.name.toLowerCase()} · ${color.name}` : template.name.toLowerCase();
+    new Notice(auto ? `Auto-copied ${what}` : `Copied ${what}`, auto ? 1500 : undefined);
+  }
+
+  /** Renders a selection with a template. `sourcePath` is the note the text will go into. */
+  private format(info: SelectionInfo, color: PaletteColor | null, template: CopyTemplate, sourcePath: string): string | null {
     const file = this.file;
     const viewer = this.viewer;
-    if (!file || !viewer) return;
+    if (!file || !viewer) return null;
     const s = this.plugin.settings;
 
     const colorValue = color ? colorLinkValue(color) : undefined;
-    const subpath = formatSubpath({ page: info.page, selection: info.selection, color: colorValue });
+    const subpath = formatSubpath({
+      page: info.page,
+      selection: info.selection,
+      endPage: info.endPage,
+      color: colorValue,
+    });
     const { beginIndex, beginOffset, endIndex, endOffset } = info.selection;
+    const pageLabel = info.endPage
+      ? `${viewer.getPageLabel(info.page)}–${viewer.getPageLabel(info.endPage)}`
+      : viewer.getPageLabel(info.page);
     const vars: TemplateVars = {
       text: normalizeText(info.text, { joinHyphenatedWords: s.joinHyphenatedWords }),
       page: info.page,
-      pageLabel: viewer.getPageLabel(info.page),
+      endPage: info.endPage ?? info.page,
+      pageLabel,
       pageCount: viewer.pageCount,
       color: colorValue,
       colorName: color?.name,
@@ -250,15 +401,12 @@ export class PdfNiceView extends FileView {
       "file.path": file.path,
     };
     const display = renderTemplate(s.displayTemplate, vars);
-    const sourcePath = this.plugin.lastMarkdownPath();
     const plain = (alias?: string) =>
       this.app.fileManager.generateMarkdownLink(file, sourcePath, subpath, alias).replace(/^!/, "");
     vars.display = display;
     vars.link = plain();
     vars.linkWithDisplay = plain(display);
     vars.embed = "!" + vars.link;
-
-    await navigator.clipboard.writeText(renderTemplate(template.template, vars));
-    new Notice(`Copied ${template.name.toLowerCase()} to clipboard`);
+    return renderTemplate(template.template, vars);
   }
 }

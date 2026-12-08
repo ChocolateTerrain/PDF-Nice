@@ -16,6 +16,8 @@ export interface PdfNiceSettings {
   displayTemplate: string;
   templates: CopyTemplate[];
   defaultTemplateIndex: number;
+  /** Copy every text selection right away, with the default template and the active color. */
+  autoCopy: boolean;
   joinHyphenatedWords: boolean;
   showBacklinkHighlights: boolean;
   flashDuration: number;
@@ -51,6 +53,7 @@ export const DEFAULT_SETTINGS: PdfNiceSettings = {
     { name: "Text", template: "{{text}}" },
   ],
   defaultTemplateIndex: 0,
+  autoCopy: false,
   joinHyphenatedWords: true,
   showBacklinkHighlights: true,
   flashDuration: 2000,
@@ -130,7 +133,10 @@ export class PdfNiceSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Colors")
-      .setDesc("Names are what links store (color=yellow). Renaming a color breaks the color of existing links.")
+      .setDesc(
+        "Names are what links store (color=yellow). Renaming a color makes existing links with the old name use the default color. " +
+          "To recolor one highlight, right-click it in the PDF.",
+      )
       .setHeading();
 
     s.palette.forEach((color, i) => {
@@ -176,7 +182,23 @@ export class PdfNiceSettingTab extends PluginSettingTab {
       }),
     );
 
-    new Setting(containerEl).setName("Copying").setHeading();
+    new Setting(containerEl)
+      .setName("Copying")
+      .setDesc(
+        "The starred template is used by auto-copy, the link button and the copy command; you can also pick it in the viewer's toolbar. " +
+          "Each template has its own command (\"Copy selection as …\"), so you can give it a hotkey under Settings → Hotkeys.",
+      )
+      .setHeading();
+
+    new Setting(containerEl)
+      .setName("Auto-copy")
+      .setDesc("Copy text as soon as you select it, with the starred template and the color picked in the toolbar. Also a toggle in the toolbar.")
+      .addToggle((t) =>
+        t.setValue(s.autoCopy).onChange(async (v) => {
+          s.autoCopy = v;
+          await this.save();
+        }),
+      );
 
     new Setting(containerEl)
       .setName("Join hyphenated words")
