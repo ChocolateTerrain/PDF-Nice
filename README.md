@@ -54,7 +54,7 @@ switching leaves with the public API. The viewer runs in a plain browser too
 ## Installing with BRAT
 
 1. Install **BRAT** from Obsidian's community plugins.
-2. Run "BRAT: Add a beta plugin for testing" and enter `ChocolateTerrain/PDF`.
+2. Run "BRAT: Add a beta plugin for testing" and enter `ChocolateTerrain/PDF-Nice`.
 3. To try a pull request before it is merged, pick its pre-release version
    (e.g. `0.2.0-beta.1`, linked in the PR) with "Add a beta plugin with frozen version".
 
