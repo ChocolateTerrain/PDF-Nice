@@ -51,3 +51,30 @@ export function rgbToCss([r, g, b]: Rgb, alpha = 1): string {
 export function colorLinkValue(color: PaletteColor): string {
   return color.name.toLowerCase();
 }
+
+/**
+ * Reads the palette from PDF++'s settings (its data.json): `colors` maps a
+ * name to a hex color. Returns null if there is none.
+ */
+export function paletteFromPdfPlus(data: unknown): PaletteColor[] | null {
+  const colors = (data as { colors?: unknown } | null)?.colors;
+  if (!colors || typeof colors !== "object") return null;
+  const out: PaletteColor[] = [];
+  for (const [name, value] of Object.entries(colors as Record<string, unknown>)) {
+    if (typeof value !== "string" || !name.trim()) continue;
+    const rgb = hexToRgb(value);
+    if (rgb) out.push({ name: name.trim(), hex: rgbToHex(rgb) });
+  }
+  return out.length ? out : null;
+}
+
+/** Adds colors to a palette; a color with an existing name (case-insensitive) replaces it. */
+export function mergePalette(palette: PaletteColor[], incoming: PaletteColor[]): PaletteColor[] {
+  const out = palette.map((c) => ({ ...c }));
+  for (const c of incoming) {
+    const i = out.findIndex((o) => o.name.toLowerCase() === c.name.toLowerCase());
+    if (i >= 0) out[i] = { ...c };
+    else out.push({ ...c });
+  }
+  return out;
+}

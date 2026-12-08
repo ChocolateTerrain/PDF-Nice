@@ -6,9 +6,12 @@ import { normalizeText, renderTemplate, type TemplateVars } from "../core/text";
 import type PdfNicePlugin from "../main";
 import { PdfViewer, type HighlightSpec, type SelectionInfo } from "../viewer/PdfViewer";
 import { collectBacklinkHighlights, type BacklinkData } from "./backlinks";
-import type { CopyTemplate } from "./settings";
+import { type CopyTemplate, displayTemplateOf, LINK_DISPLAY_PRESETS, type LinkDisplay } from "./settings";
 
 export const VIEW_TYPE = "pdf-nice";
+
+/** What a link points at: a page, optionally a selection on it. */
+type LinkTarget = Omit<SelectionInfo, "selection"> & { selection?: SelectionInfo["selection"] };
 
 const selectionKey = (i: SelectionInfo) => JSON.stringify([i.page, i.endPage, i.selection]);
 
@@ -16,6 +19,7 @@ export class PdfNiceView extends FileView {
   viewer: PdfViewer | null = null;
   private loadToken = 0;
   private templateSelect: HTMLSelectElement | null = null;
+  private displaySelect: HTMLSelectElement | null = null;
   private autoCopyButton: HTMLButtonElement | null = null;
   /** The selection auto-copy last copied, and with which color/template. */
   private lastAutoCopy = "";
@@ -130,6 +134,7 @@ export class PdfNiceView extends FileView {
       s.templates.forEach((t, i) => this.templateSelect!.createEl("option", { text: t.name, value: String(i) }));
       this.templateSelect.value = String(s.defaultTemplateIndex);
     }
+    if (this.displaySelect) this.displaySelect.value = s.linkDisplay;
     this.autoCopyButton?.toggleClass("is-active", s.autoCopy);
     this.autoCopyButton?.setAttribute("aria-pressed", String(s.autoCopy));
   }
@@ -147,6 +152,19 @@ export class PdfNiceView extends FileView {
     });
     this.templateSelect.addEventListener("change", async () => {
       this.plugin.settings.defaultTemplateIndex = Number(this.templateSelect!.value);
+      await this.plugin.saveSettings();
+      this.recopyForAutoCopy();
+    });
+
+    // Link text: p.3 / Name, p.3 / Name / Custom (from settings).
+    this.displaySelect = extra.createEl("select", {
+      cls: "dropdown pdfnice-template-select",
+      attr: { "aria-label": "Link text" },
+    });
+    for (const [k, v] of Object.entries(LINK_DISPLAY_PRESETS)) this.displaySelect.createEl("option", { text: v.label, value: k });
+    this.displaySelect.createEl("option", { text: "Custom", value: "custom" });
+    this.displaySelect.addEventListener("change", async () => {
+      this.plugin.settings.linkDisplay = this.displaySelect!.value as LinkDisplay;
       await this.plugin.saveSettings();
       this.recopyForAutoCopy();
     });
@@ -170,7 +188,15 @@ export class PdfNiceView extends FileView {
     for (const color of this.plugin.settings.palette) {
       const b = paletteEl.createEl("button", {
         cls: "pdfnice-color",
-        attr: { "aria-label": color.name },
+        attr: { "aria-label": `${color.name} (right-click to edit)` },
+      });
+      b.addEventListener("contextmenu", (evt) => {
+        evt.preventDefault();
+        evt.stopPropagation();
+        const menu = new Menu();
+        menu.addItem((i) => i.setTitle(`Edit “${color.name}”…`).setIcon("pencil").onClick(() => this.plugin.editColor(color)));
+        menu.addItem((i) => i.setTitle("Add color…").setIcon("plus").onClick(() => this.plugin.editColor(null)));
+        menu.showAtMouseEvent(evt);
       });
       b.style.setProperty("--pdfnice-color", color.hex);
       b.toggleClass("is-active", color.name === this.plugin.activeColorName);
@@ -338,6 +364,16 @@ export class PdfNiceView extends FileView {
     return true;
   }
 
+  /** Copies a link to the page in view (no selection), with the current link text. */
+  async copyPageLink(): Promise<void> {
+    const viewer = this.viewer;
+    if (!viewer?.pageCount) return;
+    const text = this.format({ page: viewer.currentPage, text: "" }, null, { name: "Page link", template: "{{linkWithDisplay}}" }, this.plugin.lastMarkdownPath());
+    if (text === null) return;
+    await navigator.clipboard.writeText(text);
+    new Notice(`Copied link to page ${viewer.getPageLabel(viewer.currentPage)}`);
+  }
+
   /** Inserts the current selection at the cursor of the most recently used note. */
   insertSelectionIntoLastNote(template = this.plugin.defaultTemplate()): boolean {
     const info = this.viewer?.getSelectionInfo();
@@ -370,7 +406,7 @@ export class PdfNiceView extends FileView {
   }
 
   /** Renders a selection with a template. `sourcePath` is the note the text will go into. */
-  private format(info: SelectionInfo, color: PaletteColor | null, template: CopyTemplate, sourcePath: string): string | null {
+  private format(info: LinkTarget, color: PaletteColor | null, template: CopyTemplate, sourcePath: string): string | null {
     const file = this.file;
     const viewer = this.viewer;
     if (!file || !viewer) return null;
@@ -383,7 +419,7 @@ export class PdfNiceView extends FileView {
       endPage: info.endPage,
       color: colorValue,
     });
-    const { beginIndex, beginOffset, endIndex, endOffset } = info.selection;
+    const sel = info.selection;
     const pageLabel = info.endPage
       ? `${viewer.getPageLabel(info.page)}–${viewer.getPageLabel(info.endPage)}`
       : viewer.getPageLabel(info.page);
@@ -395,12 +431,12 @@ export class PdfNiceView extends FileView {
       pageCount: viewer.pageCount,
       color: colorValue,
       colorName: color?.name,
-      selection: `${beginIndex},${beginOffset},${endIndex},${endOffset}`,
+      selection: sel ? `${sel.beginIndex},${sel.beginOffset},${sel.endIndex},${sel.endOffset}` : undefined,
       "file.basename": file.basename,
       "file.name": file.name,
       "file.path": file.path,
     };
-    const display = renderTemplate(s.displayTemplate, vars);
+    const display = renderTemplate(displayTemplateOf(s), vars);
     const plain = (alias?: string) =>
       this.app.fileManager.generateMarkdownLink(file, sourcePath, subpath, alias).replace(/^!/, "");
     vars.display = display;

@@ -27,7 +27,7 @@ API, then the internal view registry, and if that ever changes, it falls back to
 switching leaves with the public API. The viewer runs in a plain browser too
 (`npm run dev:web`), which shows it does not depend on Obsidian.
 
-## Features (v0.2)
+## Features (v0.3)
 
 - Own viewer: lazy page rendering, HiDPI, zoom (buttons, Ctrl+wheel, fit width or page),
   page labels, text selection, optional dark-mode inversion.
@@ -42,6 +42,11 @@ switching leaves with the public API. The viewer runs in a plain browser too
   "Insert selection into last note". You can bind any of them to a hotkey.
 - **Selections across a page break** become one link: `#page=3&selection=40,10,2,7&endpage=4`
   (an extension; PDF++ cannot select across pages).
+- **Link text**: "p.3", "paper, p.3", "paper" or your own template, picked in the toolbar or in settings.
+  "Copy link to current page" copies a page link without selecting anything.
+- **Colors**: right-click a color dot in the toolbar to edit, add or delete colors (also in settings).
+  On first run the PDF++ palette is imported, so custom colors in old links still show; settings
+  has an "Import colors from PDF++" button for later.
 - Right-click a highlight to **change its color** (this rewrites the link in the note) or to open the note.
 - Following a link scrolls to the selection and briefly highlights it.
 - Backlink highlights: text that notes link to is highlighted in its color. Clicking a

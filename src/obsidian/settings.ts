@@ -1,4 +1,4 @@
-import { type App, PluginSettingTab, Setting } from "obsidian";
+import { type App, Notice, PluginSettingTab, Setting } from "obsidian";
 import { DEFAULT_PALETTE, type PaletteColor } from "../core/colors";
 import type PdfNicePlugin from "../main";
 
@@ -7,12 +7,33 @@ export interface CopyTemplate {
   template: string;
 }
 
+/** What a copied link shows: p.3, "paper, p.3", "paper", or `displayTemplate`. */
+export type LinkDisplay = "page" | "name-page" | "name" | "custom";
+
+export const LINK_DISPLAY_PRESETS: Record<Exclude<LinkDisplay, "custom">, { label: string; template: string }> = {
+  page: { label: "p.3", template: "p.{{pageLabel}}" },
+  "name-page": { label: "Name, p.3", template: "{{file.basename}}, p.{{pageLabel}}" },
+  name: { label: "Name", template: "{{file.basename}}" },
+};
+
+export const LINK_DISPLAY_LABELS: Record<LinkDisplay, string> = {
+  page: "Page (p.3)",
+  "name-page": "Name and page (paper, p.3)",
+  name: "Name (paper)",
+  custom: "Custom",
+};
+
+export function displayTemplateOf(s: PdfNiceSettings): string {
+  return s.linkDisplay === "custom" ? s.displayTemplate : LINK_DISPLAY_PRESETS[s.linkDisplay].template;
+}
+
 export interface PdfNiceSettings {
   palette: PaletteColor[];
   /** Palette name used when copying without choosing a color, and for links without a color. */
   defaultColorName: string;
   highlightOpacity: number;
-  /** Display text of generated links. */
+  linkDisplay: LinkDisplay;
+  /** Display text of generated links when linkDisplay is "custom". */
   displayTemplate: string;
   templates: CopyTemplate[];
   defaultTemplateIndex: number;
@@ -45,6 +66,7 @@ export const DEFAULT_SETTINGS: PdfNiceSettings = {
   palette: DEFAULT_PALETTE.map((c) => ({ ...c })),
   defaultColorName: "Yellow",
   highlightOpacity: 0.35,
+  linkDisplay: "name-page",
   displayTemplate: "{{file.basename}}, p.{{pageLabel}}",
   templates: [
     { name: "Link", template: "{{linkWithDisplay}}" },
@@ -62,6 +84,10 @@ export const DEFAULT_SETTINGS: PdfNiceSettings = {
 
 export function mergeSettings(saved: Partial<PdfNiceSettings> | null): PdfNiceSettings {
   const s = { ...structuredClone(DEFAULT_SETTINGS), ...(saved ?? {}) };
+  // 0.2 and earlier had only a free-text display template.
+  if (saved && !saved.linkDisplay) {
+    s.linkDisplay = saved.displayTemplate && saved.displayTemplate !== DEFAULT_SETTINGS.displayTemplate ? "custom" : "name-page";
+  }
   if (!s.palette.length) s.palette = structuredClone(DEFAULT_SETTINGS.palette);
   if (!s.templates.length) s.templates = structuredClone(DEFAULT_SETTINGS.templates);
   s.defaultTemplateIndex = Math.min(Math.max(0, s.defaultTemplateIndex), s.templates.length - 1);
@@ -175,12 +201,20 @@ export class PdfNiceSettingTab extends PluginSettingTab {
             }),
         );
     });
-    new Setting(containerEl).addButton((b) =>
-      b.setButtonText("Add color").onClick(async () => {
-        s.palette.push({ name: `Color ${s.palette.length + 1}`, hex: "#4caf50" });
-        await this.save(true);
-      }),
-    );
+    new Setting(containerEl)
+      .addButton((b) =>
+        b.setButtonText("Add color").onClick(async () => {
+          s.palette.push({ name: `Color ${s.palette.length + 1}`, hex: "#4caf50" });
+          await this.save(true);
+        }),
+      )
+      .addButton((b) =>
+        b.setButtonText("Import colors from PDF++").onClick(async () => {
+          const n = await this.plugin.importPdfPlusColors();
+          new Notice(n === null ? "No PDF++ settings found in this vault." : `Imported ${n} colors from PDF++.`);
+          this.display();
+        }),
+      );
 
     new Setting(containerEl)
       .setName("Copying")
@@ -211,14 +245,26 @@ export class PdfNiceSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Link display text")
-      .setDesc("Used by {{linkWithDisplay}}.")
-      .addText((t) =>
-        t.setValue(s.displayTemplate).onChange(async (v) => {
-          s.displayTemplate = v;
-          await this.save();
-        }),
-      );
+      .setName("Link text")
+      .setDesc("What copied links show ({{linkWithDisplay}}). Also in the viewer's toolbar.")
+      .addDropdown((d) => {
+        for (const [k, label] of Object.entries(LINK_DISPLAY_LABELS)) d.addOption(k, label);
+        d.setValue(s.linkDisplay).onChange(async (v) => {
+          s.linkDisplay = v as LinkDisplay;
+          await this.save(true);
+        });
+      });
+    if (s.linkDisplay === "custom") {
+      new Setting(containerEl)
+        .setName("Custom link text")
+        .setDesc("Template; e.g. {{file.basename}} p.{{pageLabel}}")
+        .addText((t) =>
+          t.setValue(s.displayTemplate).onChange(async (v) => {
+            s.displayTemplate = v;
+            await this.save();
+          }),
+        );
+    }
 
     const desc = containerEl.createEl("p", { cls: "setting-item-description" });
     desc.setText("Variables: " + TEMPLATE_VARIABLES.map((v) => `{{${v}}}`).join(" "));

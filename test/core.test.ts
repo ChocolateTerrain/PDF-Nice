@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PALETTE, hexToRgb, resolveColor } from "../src/core/colors";
+import { DEFAULT_PALETTE, hexToRgb, mergePalette, paletteFromPdfPlus, resolveColor } from "../src/core/colors";
 import { mergeLineRects } from "../src/core/geometry";
 import { setLinkColor } from "../src/core/linkEdit";
 import { END_OF_PAGE, formatSubpath, parseSubpath, splitAcrossPages, splitLinktext } from "../src/core/subpath";
@@ -142,5 +142,20 @@ describe("recoloring links in notes", () => {
 
   it("refuses when the text moved", () => {
     expect(setLinkColor("no link here", 0, 5, "red")).toBeNull();
+  });
+});
+
+describe("PDF++ palette import", () => {
+  it("reads PDF++'s colors and merges by name", () => {
+    const pal = paletteFromPdfPlus({ colors: { Yellow: "#FFEE00", Green: "#0f0", Bad: 3, Worse: "nope" } });
+    expect(pal).toEqual([
+      { name: "Yellow", hex: "#ffee00" },
+      { name: "Green", hex: "#00ff00" },
+    ]);
+    const merged = mergePalette(DEFAULT_PALETTE, pal!);
+    expect(merged.map((c) => c.name)).toEqual(["Yellow", "Red", "Note", "Important", "Green"]);
+    expect(merged[0]!.hex).toBe("#ffee00");
+    expect(paletteFromPdfPlus({})).toBeNull();
+    expect(paletteFromPdfPlus(null)).toBeNull();
   });
 });
