@@ -48,7 +48,9 @@ switching leaves with the public API. The viewer runs in a plain browser too
   On first run the PDF++ palette is imported, so custom colors in old links still show; settings
   has an "Import colors from PDF++" button for later.
 - Right-click a highlight to **change its color** (this rewrites the link in the note) or to open the note.
-- Following a link scrolls to the selection and briefly highlights it.
+- Following a link scrolls to the selection and briefly highlights it. If the PDF is already
+  open (e.g. in a side split), the link goes to that tab instead of opening the PDF again;
+  clicking a highlight likewise goes to its note if the note is open ("Reuse open tabs").
 - Backlink highlights: text that notes link to is highlighted in its color. Clicking a
   highlight opens the note at the link; hovering shows a page preview.
 - PDF++ compatible: `page`, `selection`, `color`, `offset`, `rect`, and color names.

@@ -224,12 +224,26 @@ export class PdfNiceView extends FileView {
     if (!data) return;
     const file = this.app.vault.getFileByPath(data.sourcePath);
     if (!file) return;
-    // Open next to the PDF, never in place of it.
+    const eState = { line: data.line };
+
+    // The note is already open (e.g. side by side with the PDF): go there.
+    if (this.plugin.settings.reuseOpenTabs && !Keymap.isModEvent(evt)) {
+      const open = this.app.workspace
+        .getLeavesOfType("markdown")
+        .find((l) => (l.view as { file?: TFile | null }).file?.path === file.path);
+      if (open) {
+        await this.app.workspace.revealLeaf(open);
+        open.view.setEphemeralState(eState);
+        return;
+      }
+    }
+
+    // Otherwise open it next to the PDF, never in place of it.
     const leaf = Keymap.isModEvent(evt)
       ? this.app.workspace.getLeaf("tab")
       : (this.app.workspace.getLeavesOfType("markdown").find((l) => l !== this.leaf) ??
         this.app.workspace.getLeaf("split"));
-    await leaf.openFile(file, { eState: { line: data.line } });
+    await leaf.openFile(file, { eState });
   }
 
   private hoverBacklink(h: HighlightSpec, evt: MouseEvent, targetEl: HTMLElement): void {

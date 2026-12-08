@@ -1,7 +1,7 @@
 import { MarkdownView, Notice, Plugin, TFile, debounce } from "obsidian";
 import { mergePalette, paletteFromPdfPlus, resolveColor, rgbToCss, type PaletteColor } from "./core/colors";
 import { ColorModal } from "./obsidian/ColorModal";
-import { CORE_PDF_VIEW_TYPE, claimPdfExtension, keepCoreViewer } from "./obsidian/compat";
+import { CORE_PDF_VIEW_TYPE, claimPdfExtension, keepCoreViewer, reuseOpenPdfTabs } from "./obsidian/compat";
 import { PdfNiceView, VIEW_TYPE } from "./obsidian/PdfNiceView";
 import { type CopyTemplate, mergeSettings, PdfNiceSettingTab, type PdfNiceSettings } from "./obsidian/settings";
 import { disposeWorker } from "./viewer/pdfjs";
@@ -25,6 +25,7 @@ export default class PdfNicePlugin extends Plugin {
     this.registerView(VIEW_TYPE, (leaf) => new PdfNiceView(leaf, this));
     const how = claimPdfExtension(this, VIEW_TYPE);
     if (how !== "public") console.debug(`PDF Nice: .pdf handled via ${how}`);
+    reuseOpenPdfTabs(this, VIEW_TYPE, () => this.settings.reuseOpenTabs);
     this.registerHoverLinkSource(VIEW_TYPE, { display: "PDF Nice", defaultMod: true });
     this.addSettingTab(new PdfNiceSettingTab(this.app, this));
 
