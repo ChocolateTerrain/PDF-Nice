@@ -15,7 +15,7 @@ import type {
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { TextContent, TextItem } from "pdfjs-dist/types/src/display/api";
 import { containsPoint, type Rect } from "../core/geometry";
-import type { PdfSelection, PdfSubpath } from "../core/subpath";
+import { splitAcrossPages, type PdfSelection, type PdfSubpath } from "../core/subpath";
 import { textForSelection, type TextItemLike } from "../core/text";
 import { ensureWorker, pdfjs } from "./pdfjs";
 import { IDX_ATTR, selectionFromRange, selectionRects } from "./textSelection";
@@ -44,6 +44,8 @@ export interface HighlightSpec {
 
 export interface SelectionInfo {
   page: number;
+  /** Set when the selection continues onto later pages. */
+  endPage?: number;
   selection: PdfSelection;
   /** Raw text of the selection, built from the PDF's text items. */
   text: string;
@@ -60,6 +62,8 @@ export interface PdfViewerOptions {
   onHighlightClick?(highlight: HighlightSpec, evt: MouseEvent): void;
   onHighlightHover?(highlight: HighlightSpec, evt: MouseEvent, targetEl: HTMLElement): void;
   onContextMenu?(evt: MouseEvent): void;
+  /** The user finished selecting text with the pointer (e.g. for auto-copy). */
+  onSelectionEnd?(info: SelectionInfo): void;
   /** Lets the host put its own icons on toolbar buttons. */
   decorateButton?(button: HTMLButtonElement, icon: string): void;
 }
@@ -393,7 +397,16 @@ export class PdfViewer {
     );
     doc.addEventListener(
       "pointerup",
-      () => this.pagesEl.querySelectorAll(".textLayer.selecting").forEach((l) => l.classList.remove("selecting")),
+      () => {
+        const wasSelecting = this.pagesEl.querySelector(".textLayer.selecting");
+        this.pagesEl.querySelectorAll(".textLayer.selecting").forEach((l) => l.classList.remove("selecting"));
+        if (!wasSelecting || !this.opts.onSelectionEnd) return;
+        // Let the browser finish updating the selection first.
+        setTimeout(() => {
+          const info = this.getSelectionInfo();
+          if (info) this.opts.onSelectionEnd?.(info);
+        }, 0);
+      },
       { signal },
     );
     this.pagesEl.addEventListener("pointermove", (e) => this.onPointerMove(e), { signal });
@@ -618,9 +631,11 @@ export class PdfViewer {
     const page = this.pages[clamp(sp.page ?? 1, 1, this.pages.length) - 1]!;
 
     if (sp.selection) {
+      const segments = splitAcrossPages({ ...sp, page: page.number });
+      const firstSel = segments[0]!.selection;
       this.scrollToPage(page.number);
       await page.render();
-      const rects = selectionRects(page.textLayerEl, page.el, sp.selection);
+      const rects = selectionRects(page.textLayerEl, page.el, firstSel);
       const first = rects[0];
       if (first) {
         const y = page.el.offsetTop + first.top * page.el.offsetHeight;
@@ -630,7 +645,12 @@ export class PdfViewer {
           this.scrollEl.scrollLeft = x - PAGE_GAP;
         }
       }
-      if (opts.flashColor) this.flash(page.number, sp.selection, opts.flashColor, opts.flashDuration);
+      if (opts.flashColor) {
+        for (const seg of segments) {
+          if (seg.page > this.pages.length) break;
+          this.flash(seg.page, seg.selection, opts.flashColor, opts.flashDuration);
+        }
+      }
       return;
     }
 
@@ -646,17 +666,51 @@ export class PdfViewer {
 
   // ---------------------------------------------------------------- selection & highlights
 
-  /** The current text selection, if it lies in this viewer. Clamped to one page. */
+  /**
+   * The current text selection, if it lies in this viewer. A selection over a page
+   * break (common in papers, where a paragraph continues on the next page) has
+   * `endPage`: begin refers to `page`, end to `endPage`.
+   */
   getSelectionInfo(): SelectionInfo | null {
     const sel = this.el.ownerDocument.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
     const range = sel.getRangeAt(0);
     if (!this.pagesEl.contains(range.commonAncestorContainer)) return null;
-    const page = this.pageOf(range.startContainer) ?? this.pageOf(range.endContainer);
-    if (!page) return null;
-    const selection = selectionFromRange(range, page.textLayerEl);
-    if (!selection) return null;
-    return { page: page.number, selection, text: textForSelection(page.items, selection) };
+
+    // Pages the range touches that have text to select.
+    const touched = this.pages.filter((p) => p.textReady && range.intersectsNode(p.el));
+    const first = touched[0];
+    const last = touched[touched.length - 1];
+    if (!first || !last) return null;
+
+    if (first === last) {
+      const selection = selectionFromRange(range, first.textLayerEl);
+      if (!selection) return null;
+      return { page: first.number, selection, text: textForSelection(first.items, selection) };
+    }
+
+    const head = selectionFromRange(range, first.textLayerEl);
+    const tail = selectionFromRange(range, last.textLayerEl);
+    if (!head && !tail) return null;
+    if (!tail) return { page: first.number, selection: head!, text: textForSelection(first.items, head!) };
+    if (!head) return { page: last.number, selection: tail, text: textForSelection(last.items, tail) };
+
+    const selection: PdfSelection = {
+      beginIndex: head.beginIndex,
+      beginOffset: head.beginOffset,
+      endIndex: tail.endIndex,
+      endOffset: tail.endOffset,
+    };
+    const text = splitAcrossPages({ page: first.number, endPage: last.number, selection })
+      .map(({ page, selection: s }) => textForSelection(this.pages[page - 1]?.items ?? [], s))
+      .join("\n");
+    return { page: first.number, endPage: last.number, selection, text };
+  }
+
+  /** The highlight under the pointer, if any (e.g. for a context menu). */
+  highlightAt(evt: MouseEvent): HighlightSpec | null {
+    const box = this.pageOf(evt.target as Node)?.hitTest(evt);
+    return box && !box.spec.id.startsWith("flash:") ? box.spec : null;
   }
 
   private pageOf(node: Node): PageView | null {

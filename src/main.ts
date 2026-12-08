@@ -1,4 +1,4 @@
-import { Plugin, TFile, debounce } from "obsidian";
+import { MarkdownView, Notice, Plugin, TFile, debounce } from "obsidian";
 import { resolveColor, rgbToCss, type PaletteColor } from "./core/colors";
 import { CORE_PDF_VIEW_TYPE, claimPdfExtension, keepCoreViewer } from "./obsidian/compat";
 import { PdfNiceView, VIEW_TYPE } from "./obsidian/PdfNiceView";
@@ -9,6 +9,8 @@ export default class PdfNicePlugin extends Plugin {
   declare settings: PdfNiceSettings;
   /** Color picked in a viewer's toolbar; shared by all open PDFs. */
   activeColorName = "";
+  /** The note the user worked in most recently; quotes are inserted there. */
+  private lastMarkdown: MarkdownView | null = null;
 
   override async onload(): Promise<void> {
     this.settings = mergeSettings(await this.loadData());
@@ -37,6 +39,25 @@ export default class PdfNicePlugin extends Plugin {
         return true;
       },
     });
+
+    this.addCommand({
+      id: "insert-selection-into-last-note",
+      name: "Insert selection into last note (quote with default template)",
+      checkCallback: (checking) => {
+        const view = this.app.workspace.getActiveViewOfType(PdfNiceView);
+        if (!view) return false;
+        if (!checking) view.insertSelectionIntoLastNote();
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: "toggle-auto-copy",
+      name: "Toggle auto-copy",
+      callback: () => void this.toggleAutoCopy(),
+    });
+
+    this.registerTemplateCommands();
 
     this.addCommand({
       id: "open-in-core-viewer",
@@ -82,6 +103,46 @@ export default class PdfNicePlugin extends Plugin {
       }),
     );
     this.registerEvent(this.app.workspace.on("css-change", () => this.refreshAppearance()));
+
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", (leaf) => {
+        if (leaf?.view instanceof MarkdownView) this.lastMarkdown = leaf.view;
+      }),
+    );
+  }
+
+  /**
+   * One "Copy selection as <template>" command per template, so each can get a
+   * hotkey. Command ids use the template's position; names follow renames.
+   */
+  private registerTemplateCommands(): void {
+    this.settings.templates.forEach((tpl, i) => {
+      this.addCommand({
+        id: `copy-selection-template-${i + 1}`,
+        name: `Copy selection as ${tpl.name}`,
+        checkCallback: (checking) => {
+          const view = this.app.workspace.getActiveViewOfType(PdfNiceView);
+          const template = this.settings.templates[i];
+          if (!view || !template) return false;
+          if (!checking) view.copySelection(this.activeColor(), template);
+          return true;
+        },
+      });
+    });
+  }
+
+  async toggleAutoCopy(): Promise<void> {
+    this.settings.autoCopy = !this.settings.autoCopy;
+    await this.saveSettings();
+    new Notice(`Auto-copy ${this.settings.autoCopy ? "on" : "off"}`, 1500);
+  }
+
+  /** The most recently used note that is still open. */
+  lastMarkdownView(): MarkdownView | null {
+    const v = this.lastMarkdown;
+    if (v && v.leaf.view === v && this.app.workspace.getLeavesOfType("markdown").includes(v.leaf)) return v;
+    const leaf = this.app.workspace.getLeavesOfType("markdown").find((l) => l.view instanceof MarkdownView);
+    return (leaf?.view as MarkdownView | undefined) ?? null;
   }
 
   override onunload(): void {
@@ -97,6 +158,7 @@ export default class PdfNicePlugin extends Plugin {
     if (!this.settings.palette.some((c) => c.name === this.activeColorName)) {
       this.activeColorName = this.settings.defaultColorName;
     }
+    this.registerTemplateCommands();
     this.refreshAppearance();
     this.forEachView((v) => v.refreshHighlights());
   }
@@ -131,6 +193,8 @@ export default class PdfNicePlugin extends Plugin {
 
   /** The note most recently open, so generated links are relative to where they will likely be pasted. */
   lastMarkdownPath(): string {
+    const path = this.lastMarkdownView()?.file?.path;
+    if (path) return path;
     return this.app.workspace.getLastOpenFiles().find((p) => p.endsWith(".md")) ?? "";
   }
 }

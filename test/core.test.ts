@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PALETTE, hexToRgb, resolveColor } from "../src/core/colors";
 import { mergeLineRects } from "../src/core/geometry";
-import { formatSubpath, parseSubpath, splitLinktext } from "../src/core/subpath";
+import { setLinkColor } from "../src/core/linkEdit";
+import { END_OF_PAGE, formatSubpath, parseSubpath, splitAcrossPages, splitLinktext } from "../src/core/subpath";
 import { normalizeText, renderTemplate, textForSelection } from "../src/core/text";
 
 describe("subpath (PDF++ compatible)", () => {
@@ -88,5 +89,58 @@ describe("geometry", () => {
       { left: 0, top: 0, width: 92, height: 11 },
       { left: 0, top: 14, width: 30, height: 10 },
     ]);
+  });
+});
+
+describe("selections across pages (endpage)", () => {
+  it("parses, keeps order, and round-trips", () => {
+    const s = "#page=3&selection=40,10,2,7&endpage=4&color=red";
+    const sp = parseSubpath(s);
+    expect(sp).toEqual({
+      page: 3,
+      endPage: 4,
+      selection: { beginIndex: 40, beginOffset: 10, endIndex: 2, endOffset: 7 },
+      color: "red",
+    });
+    expect(formatSubpath(sp)).toBe(s);
+  });
+
+  it("ignores an endpage that is not after page", () => {
+    expect(parseSubpath("#page=3&selection=1,0,2,0&endpage=3").endPage).toBeUndefined();
+    expect(parseSubpath("#page=3&selection=5,0,2,0&endpage=2").selection?.beginIndex).toBe(2);
+  });
+
+  it("splits into one selection per page", () => {
+    const parts = splitAcrossPages(parseSubpath("#page=3&selection=40,10,2,7&endpage=5"));
+    expect(parts.map((p) => p.page)).toEqual([3, 4, 5]);
+    expect(parts[0]!.selection).toMatchObject({ beginIndex: 40, beginOffset: 10, endIndex: END_OF_PAGE });
+    expect(parts[1]!.selection).toMatchObject({ beginIndex: 0, endIndex: END_OF_PAGE });
+    expect(parts[2]!.selection).toEqual({ beginIndex: 0, beginOffset: 0, endIndex: 2, endOffset: 7 });
+    expect(splitAcrossPages(parseSubpath("#page=2&selection=1,0,1,4"))).toHaveLength(1);
+  });
+
+  it("text to end of page", () => {
+    expect(textForSelection([{ str: "ab" }, { str: "cd" }], { beginIndex: 1, beginOffset: 1, endIndex: END_OF_PAGE, endOffset: END_OF_PAGE })).toBe("d");
+  });
+});
+
+describe("recoloring links in notes", () => {
+  const note = "See [[p.pdf#page=1&selection=1,0,2,3&color=yellow|p, p.1]] and more.";
+  const start = note.indexOf("[[");
+  const end = note.indexOf("]]") + 2;
+
+  it("replaces an existing color", () => {
+    expect(setLinkColor(note, start, end, "red")).toBe(note.replace("color=yellow", "color=red"));
+  });
+
+  it("adds a color after the selection (and endpage)", () => {
+    const n = "[[p.pdf#page=1&selection=1,0,2,3&endpage=2|x]]";
+    expect(setLinkColor(n, 0, n.length, "note")).toBe("[[p.pdf#page=1&selection=1,0,2,3&endpage=2&color=note|x]]");
+    const md = "[x](p.pdf#page=1&selection=1,0,2,3)";
+    expect(setLinkColor(md, 0, md.length, "red")).toBe("[x](p.pdf#page=1&selection=1,0,2,3&color=red)");
+  });
+
+  it("refuses when the text moved", () => {
+    expect(setLinkColor("no link here", 0, 5, "red")).toBeNull();
   });
 });

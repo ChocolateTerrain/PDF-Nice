@@ -170,6 +170,60 @@ try {
   );
   await page.screenshot({ path: path.join(screenshotDir, "3-zoom.png") });
 
+  // Real mouse drag across a page break: from "Line four" on page 1 to "Page 2" on page 2.
+  await page.evaluate(() => {
+    window.viewer.setScale(0.5);
+    window.viewer.scrollToPage(1);
+  });
+  await page.waitForFunction(
+    () => document.querySelectorAll('.pdfnice-page[data-page="2"] .textLayer [data-idx]').length > 0 &&
+      document.querySelector('.pdfnice-page[data-page="1"] .textLayer [data-idx]')?.getBoundingClientRect().width > 0,
+    { timeout: 10000 },
+  );
+  await new Promise((r) => setTimeout(r, 500));
+  const pts = await page.evaluate(() => {
+    const find = (p, prefix) =>
+      Array.from(document.querySelectorAll(`.pdfnice-page[data-page="${p}"] .textLayer [data-idx]`)).find((s) =>
+        s.textContent.startsWith(prefix),
+      ).getBoundingClientRect();
+    const a = find(1, "Line four");
+    const b = find(2, "Page 2 heading");
+    return { ax: a.left + a.width * 0.5, ay: a.top + a.height / 2, bx: b.left + b.width * 0.3, by: b.top + b.height / 2 };
+  });
+  await page.mouse.move(pts.ax, pts.ay);
+  await page.mouse.down();
+  await page.mouse.move((pts.ax + pts.bx) / 2, (pts.ay + pts.by) / 2, { steps: 5 });
+  await page.mouse.move(pts.bx, pts.by, { steps: 10 });
+  await page.mouse.up();
+  await new Promise((r) => setTimeout(r, 200));
+  const cross = await page.$eval("#out", (e) => ({ text: e.textContent, end: e.dataset.selectionEnd }));
+  const crossInfo = cross.end ? JSON.parse(cross.end) : null;
+  check(
+    "drag across a page break -> one link with endpage",
+    crossInfo?.page === 1 && crossInfo?.endPage === 2 && /&endpage=2/.test(cross.text) &&
+      /select\.\nPage$/.test(crossInfo.text),
+    JSON.stringify(crossInfo),
+  );
+
+  // Highlighting that selection draws on both pages.
+  await page.click("#highlight");
+  const perPage = await page.evaluate(() =>
+    [1, 2].map((p) => document.querySelectorAll(`.pdfnice-page[data-page="${p}"] .pdfnice-highlight`).length),
+  );
+  check("cross-page highlight on both pages", perPage[0] >= 1 && perPage[1] >= 1, JSON.stringify(perPage));
+  await page.screenshot({ path: path.join(screenshotDir, "4-cross-page.png") });
+
+  // Following a cross-page link flashes both parts.
+  await page.evaluate((sub) => window.viewer.navigate(sub, { flashColor: "rgb(255,208,0)", flashDuration: 5000 }), {
+    page: crossInfo.page,
+    endPage: crossInfo.endPage,
+    selection: crossInfo.selection,
+  });
+  const flashes = await page.evaluate(() =>
+    [1, 2].map((p) => document.querySelectorAll(`.pdfnice-page[data-page="${p}"] .pdfnice-highlight.is-flash`).length),
+  );
+  check("cross-page link flashes both pages", flashes[0] >= 1 && flashes[1] >= 1, JSON.stringify(flashes));
+
   check("no page errors", errors.length === 0, errors.join(" | "));
 } finally {
   await browser.close();

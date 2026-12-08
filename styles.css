@@ -93,6 +93,18 @@
   border-color: var(--text-normal, #000);
 }
 
+.pdfnice-template-select {
+  height: 26px;
+  font-size: var(--font-ui-smaller, 12px);
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.pdfnice-autocopy.is-active {
+  color: var(--interactive-accent, #7b6cd9);
+  background-color: var(--background-modifier-hover, rgba(0, 0, 0, 0.08));
+}
+
 .pdfnice-scroll {
   position: relative; /* pages' offsetParent */
   flex: 1;
