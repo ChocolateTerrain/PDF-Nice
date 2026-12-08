@@ -1,0 +1,72 @@
+# PDF Nice
+
+A PDF viewer for Obsidian that does not depend on Obsidian's built-in PDF viewer.
+It is a replacement for the unmaintained PDF++ plugin and reads PDF++ links:
+
+```
+[[paper.pdf#page=3&selection=4,0,6,12&color=yellow|paper, p.3]]
+```
+
+## Why it is built this way
+
+PDF++ patched Obsidian's internal PDF viewer, so Obsidian updates kept breaking it.
+PDF Nice ships its own copy of pdf.js and its own viewer, and relies only on
+Obsidian's public API:
+
+| Layer | Folder | Depends on |
+|---|---|---|
+| Core: link format, colors, text, geometry | `src/core/` | nothing (pure TypeScript, unit-tested) |
+| Viewer: rendering, zoom, selection, highlights | `src/viewer/` | DOM + bundled pdf.js only |
+| Obsidian integration | `src/obsidian/`, `src/main.ts` | Obsidian's public API |
+| Internals (isolated, with fallbacks) | `src/obsidian/compat.ts` | one internal call |
+
+The only internal Obsidian API used is the one that makes `.pdf` files open in
+our view. Obsidian's built-in PDF view owns the `pdf` extension, and the public
+`registerExtensions()` refuses to take it over. `compat.ts` first tries the public
+API, then the internal view registry, and if that ever changes, it falls back to
+switching leaves with the public API. The viewer runs in a plain browser too
+(`npm run dev:web`), which shows it does not depend on Obsidian.
+
+## Features (v0.1)
+
+- Own viewer: lazy page rendering, HiDPI, zoom (buttons, Ctrl+wheel, fit width or page),
+  page labels, text selection, optional dark-mode inversion.
+- Default viewer for `.pdf`. "Open in Obsidian's built-in PDF viewer" is available as a
+  command and in the file menu.
+- Copy link to selection: toolbar color dots, right-click menu, a command (you can bind a
+  hotkey to it), and editable templates (`{{linkWithDisplay}}`, `{{text}}`, `{{pageLabel}}` …).
+  Links follow your Obsidian link settings (wikilinks or Markdown links).
+- Following a link scrolls to the selection and briefly highlights it.
+- Backlink highlights: text that notes link to is highlighted in its color. Clicking a
+  highlight opens the note at the link; hovering shows a page preview.
+- PDF++ compatible: `page`, `selection`, `color`, `offset`, `rect`, and color names.
+
+## Roadmap
+
+1. **Embeds**: render `![[file.pdf#page=..&selection=..]]` in notes (reading view
+   through a post-processor, Live Preview through a CodeMirror extension), both public APIs.
+2. **Writing PDF annotations**: save highlights into the PDF file with pdf-lib so other
+   readers see them, and support `annotation=` links.
+3. Viewer: search (Ctrl+F), outline and thumbnails sidebar, internal links and the
+   annotation layer, rotation, password-protected PDFs.
+4. Non-embedded fonts and CJK text: bundle pdf.js's standard fonts and CMaps.
+
+## Development
+
+```sh
+npm install
+npm run dev        # watch build -> main.js
+npm run build      # type check + minified build
+npm test           # unit tests (core)
+npm run test:e2e   # real-Chrome check of the viewer (CHROME_PATH=… if needed)
+npm run dev:web    # the viewer alone in a browser: http://localhost:8000
+```
+
+To test in a vault, set `OBSIDIAN_PLUGIN_DIR` to `<vault>/.obsidian/plugins/pdf-nice`
+before running `npm run dev`. Every build then copies `main.js`, `manifest.json` and
+`styles.css` there. With the Hot Reload community plugin installed, Obsidian reloads
+the plugin automatically.
+
+```powershell
+$env:OBSIDIAN_PLUGIN_DIR = "C:\path\to\vault\.obsidian\plugins\pdf-nice"; npm run dev
+```

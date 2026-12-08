@@ -1,0 +1,27 @@
+{
+  "name": "pdf-nice",
+  "version": "0.1.0",
+  "description": "Self-contained PDF viewer plugin for Obsidian, compatible with PDF++ links",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc && node esbuild.config.mjs production",
+    "dev:web": "node esbuild.config.mjs web",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "test:e2e": "node test/e2e/viewer.e2e.mjs"
+  },
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "builtin-modules": "^5.5.0",
+    "esbuild": "^0.28.2",
+    "obsidian": "^1.16.0",
+    "pdfjs-dist": "^6.5.438",
+    "puppeteer-core": "^26.0.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

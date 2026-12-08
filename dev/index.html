@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>PDF Nice – standalone viewer</title>
+    <link rel="stylesheet" href="/dist/main.css" />
+    <style>
+      html, body { margin: 0; height: 100%; font: 14px system-ui, sans-serif; }
+      body { display: grid; grid-template-rows: auto 1fr auto; }
+      header, footer { padding: 6px 10px; background: #f3f3f3; border-bottom: 1px solid #ddd; }
+      footer { border-top: 1px solid #ddd; font-family: ui-monospace, monospace; white-space: pre-wrap; min-height: 3em; }
+      #viewer { min-height: 0; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <input type="file" id="file" accept="application/pdf" />
+      <input type="text" id="subpath" placeholder="#page=1&amp;selection=0,0,3,5&amp;color=yellow" size="40" />
+      <button id="go">Go to</button>
+      <button id="highlight">Highlight selection</button>
+      <span>Drop a PDF anywhere, or open one.</span>
+    </header>
+    <div id="viewer"></div>
+    <footer id="out">Select text to see its PDF++ link.</footer>
+    <script type="module" src="/dist/main.js"></script>
+  </body>
+</html>

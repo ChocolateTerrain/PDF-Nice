@@ -1,0 +1,275 @@
+/* ===================================================================== viewer */
+
+.pdfnice-view-content {
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+.pdfnice-viewer {
+  --pdfnice-page-gap: 12px; /* keep in sync with PAGE_GAP in PdfViewer.ts */
+  --pdfnice-highlight-opacity: 0.35;
+  --pdfnice-bg: var(--background-secondary, #e5e5e5);
+  --pdfnice-toolbar-bg: var(--background-primary, #fff);
+  --pdfnice-border: var(--background-modifier-border, #ccc);
+  --pdfnice-text-muted: var(--text-muted, #666);
+
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  background: var(--pdfnice-bg);
+}
+
+.pdfnice-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--pdfnice-border);
+  background: var(--pdfnice-toolbar-bg);
+  font-size: var(--font-ui-small, 13px);
+}
+
+.pdfnice-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pdfnice-toolbar-extra {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.pdfnice-btn {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pdfnice-page-input {
+  width: 4em;
+  height: 24px;
+  text-align: center;
+  margin-left: 4px;
+}
+
+.pdfnice-page-count,
+.pdfnice-zoom-label {
+  color: var(--pdfnice-text-muted);
+  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+}
+
+.pdfnice-zoom-label {
+  min-width: 3.5em;
+  text-align: center;
+}
+
+.pdfnice-palette {
+  display: flex;
+  gap: 4px;
+}
+
+.pdfnice-color {
+  width: 18px;
+  height: 18px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background-color: var(--pdfnice-color) !important;
+  box-shadow: none !important;
+  cursor: pointer;
+}
+
+.pdfnice-color.is-active {
+  border-color: var(--text-normal, #000);
+}
+
+.pdfnice-scroll {
+  position: relative; /* pages' offsetParent */
+  flex: 1;
+  overflow: auto;
+  outline: none;
+}
+
+.pdfnice-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--pdfnice-page-gap);
+  padding: var(--pdfnice-page-gap);
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
+}
+
+.pdfnice-page {
+  --user-unit: 1;
+  --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+
+  position: relative;
+  flex: none;
+  direction: ltr;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+.pdfnice-canvas-wrap {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.pdfnice-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.pdfnice-canvas.is-pending {
+  visibility: hidden;
+}
+
+.pdfnice-invert .pdfnice-page {
+  background: #000;
+}
+
+.pdfnice-invert .pdfnice-canvas {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+/* ===================================================================== highlights */
+
+.pdfnice-highlight-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.pdfnice-highlight {
+  position: absolute;
+  opacity: var(--pdfnice-highlight-opacity);
+  mix-blend-mode: multiply;
+  border-radius: 2px;
+  transition: opacity 120ms;
+}
+
+.pdfnice-invert .pdfnice-highlight {
+  mix-blend-mode: normal;
+}
+
+.pdfnice-highlight.is-hovered {
+  opacity: min(1, calc(var(--pdfnice-highlight-opacity) + 0.25));
+}
+
+.pdfnice-highlight.is-flash {
+  animation: pdfnice-flash 1.2s ease-out;
+}
+
+@keyframes pdfnice-flash {
+  0% { opacity: 0.9; }
+  100% { opacity: var(--pdfnice-highlight-opacity); }
+}
+
+.pdfnice-pages.is-over-highlight .textLayer :is(span, br) {
+  cursor: pointer;
+}
+
+/* ===================================================================== pdf.js text layer
+   Adapted from pdfjs-dist/web/pdf_viewer.css (Apache-2.0). */
+
+.pdfnice-page .textLayer {
+  color-scheme: only light;
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 2;
+
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.pdfnice-page .textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.pdfnice-page .textLayer > :not(.markedContent),
+.pdfnice-page .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.pdfnice-page .textLayer .markedContent {
+  display: contents;
+}
+
+.pdfnice-page .textLayer span[role="img"] {
+  user-select: none;
+  cursor: default;
+}
+
+.pdfnice-page .textLayer ::selection {
+  background: rgba(0, 0, 255, 0.25);
+  background: color-mix(in srgb, var(--text-selection, AccentColor), transparent 30%);
+  color: transparent;
+}
+
+.pdfnice-page .textLayer br::selection {
+  background: transparent;
+}
+
+.pdfnice-page .textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+
+.pdfnice-page .textLayer.selecting .endOfContent {
+  top: 0;
+}
+
+/* ===================================================================== settings */
+
+.pdfnice-template-setting textarea {
+  min-height: 4.5em;
+  width: 22em;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+}

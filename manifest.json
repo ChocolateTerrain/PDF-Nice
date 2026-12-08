@@ -1,0 +1,9 @@
+{
+  "id": "pdf-nice",
+  "name": "PDF Nice",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "A self-contained PDF viewer with links to text selections, backlink highlights and embeds. Compatible with PDF++ links.",
+  "author": "",
+  "isDesktopOnly": false
+}
