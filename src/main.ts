@@ -1,5 +1,6 @@
 import { MarkdownView, Notice, Plugin, TFile, debounce } from "obsidian";
-import { resolveColor, rgbToCss, type PaletteColor } from "./core/colors";
+import { mergePalette, paletteFromPdfPlus, resolveColor, rgbToCss, type PaletteColor } from "./core/colors";
+import { ColorModal } from "./obsidian/ColorModal";
 import { CORE_PDF_VIEW_TYPE, claimPdfExtension, keepCoreViewer } from "./obsidian/compat";
 import { PdfNiceView, VIEW_TYPE } from "./obsidian/PdfNiceView";
 import { type CopyTemplate, mergeSettings, PdfNiceSettingTab, type PdfNiceSettings } from "./obsidian/settings";
@@ -13,7 +14,12 @@ export default class PdfNicePlugin extends Plugin {
   private lastMarkdown: MarkdownView | null = null;
 
   override async onload(): Promise<void> {
-    this.settings = mergeSettings(await this.loadData());
+    const saved = await this.loadData();
+    this.settings = mergeSettings(saved);
+    // First run: take over the PDF++ palette so custom colors in old links show correctly.
+    if (!saved && (await this.importPdfPlusColors()) !== null) {
+      console.debug("PDF Nice: imported the PDF++ color palette");
+    }
     this.activeColorName = this.settings.defaultColorName;
 
     this.registerView(VIEW_TYPE, (leaf) => new PdfNiceView(leaf, this));
@@ -47,6 +53,17 @@ export default class PdfNicePlugin extends Plugin {
         const view = this.app.workspace.getActiveViewOfType(PdfNiceView);
         if (!view) return false;
         if (!checking) view.insertSelectionIntoLastNote();
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: "copy-link-to-page",
+      name: "Copy link to current page",
+      checkCallback: (checking) => {
+        const view = this.app.workspace.getActiveViewOfType(PdfNiceView);
+        if (!view?.viewer?.pageCount) return false;
+        if (!checking) void view.copyPageLink();
         return true;
       },
     });
@@ -129,6 +146,53 @@ export default class PdfNicePlugin extends Plugin {
         },
       });
     });
+  }
+
+  /**
+   * Merges PDF++'s palette (from its data.json in this vault) into ours.
+   * Returns how many colors were imported, or null if PDF++ has no settings here.
+   */
+  async importPdfPlusColors(): Promise<number | null> {
+    const path = `${this.app.vault.configDir}/plugins/pdf-plus/data.json`;
+    try {
+      if (!(await this.app.vault.adapter.exists(path))) return null;
+      const colors = paletteFromPdfPlus(JSON.parse(await this.app.vault.adapter.read(path)));
+      if (!colors) return null;
+      this.settings.palette = mergePalette(this.settings.palette, colors);
+      await this.saveSettings();
+      return colors.length;
+    } catch (e) {
+      console.warn("PDF Nice: could not read PDF++ settings", e);
+      return null;
+    }
+  }
+
+  /** Opens the editor for a palette color (or a new one when `color` is null). */
+  editColor(color: PaletteColor | null): void {
+    const palette = this.settings.palette;
+    new ColorModal(
+      this.app,
+      color,
+      async (updated) => {
+        const i = color ? palette.indexOf(color) : -1;
+        if (i >= 0) {
+          if (this.settings.defaultColorName === color!.name) this.settings.defaultColorName = updated.name;
+          if (this.activeColorName === color!.name) this.activeColorName = updated.name;
+          palette[i] = updated;
+        } else {
+          palette.push(updated);
+          this.activeColorName = updated.name;
+        }
+        await this.saveSettings();
+      },
+      color && palette.length > 1
+        ? async () => {
+            palette.splice(palette.indexOf(color), 1);
+            if (this.settings.defaultColorName === color.name) this.settings.defaultColorName = palette[0]!.name;
+            await this.saveSettings();
+          }
+        : undefined,
+    ).open();
   }
 
   async toggleAutoCopy(): Promise<void> {
