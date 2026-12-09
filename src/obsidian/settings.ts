@@ -42,6 +42,8 @@ export interface PdfNiceSettings {
   autoCopy: boolean;
   joinHyphenatedWords: boolean;
   showBacklinkHighlights: boolean;
+  /** Links to a PDF (or highlights to a note) go to the tab where it is already open. */
+  reuseOpenTabs: boolean;
   flashDuration: number;
   invertInDarkMode: boolean;
 }
@@ -79,6 +81,7 @@ export const DEFAULT_SETTINGS: PdfNiceSettings = {
   autoCopy: false,
   joinHyphenatedWords: true,
   showBacklinkHighlights: true,
+  reuseOpenTabs: true,
   flashDuration: 2000,
   invertInDarkMode: false,
 };
@@ -121,6 +124,19 @@ export class PdfNiceSettingTab extends PluginSettingTab {
       .addToggle((t) =>
         t.setValue(s.showBacklinkHighlights).onChange(async (v) => {
           s.showBacklinkHighlights = v;
+          await this.save();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName("Reuse open tabs")
+      .setDesc(
+        "Clicking a link to a PDF goes to the tab where the PDF is already open (e.g. in a side split) " +
+          "instead of opening it again. Clicking a highlight likewise goes to its note if that note is open.",
+      )
+      .addToggle((t) =>
+        t.setValue(s.reuseOpenTabs).onChange(async (v) => {
+          s.reuseOpenTabs = v;
           await this.save();
         }),
       );

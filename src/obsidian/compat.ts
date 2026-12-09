@@ -5,7 +5,7 @@
  * fallback that uses public API only, so an Obsidian update can at worst make
  * the plugin fall back, never break.
  */
-import type { Plugin, WorkspaceLeaf } from "obsidian";
+import { type OpenViewState, type Plugin, type TFile, WorkspaceLeaf } from "obsidian";
 
 /** View type of Obsidian's built-in PDF viewer. */
 export const CORE_PDF_VIEW_TYPE = "pdf";
@@ -77,3 +77,53 @@ export function claimPdfExtension(plugin: Plugin, viewType: string): "public" | 
 
 /** Leaves the user deliberately switched to the core viewer; the leaf-swap fallback leaves them alone. */
 export const keepCoreViewer = new WeakSet<WorkspaceLeaf>();
+
+/**
+ * When a PDF that is already open in a tab is opened again (e.g. by clicking a
+ * link in a note), show that tab and scroll it to the link target instead of
+ * opening the PDF a second time.
+ *
+ * Obsidian has no public hook for this, so this wraps the public method
+ * WorkspaceLeaf.openFile (that method itself is documented API; the wrapper
+ * passes everything else through unchanged and is removed on unload).
+ */
+export function reuseOpenPdfTabs(plugin: Plugin, viewType: string, isEnabled: () => boolean): void {
+  const proto = WorkspaceLeaf.prototype as { openFile: WorkspaceLeaf["openFile"] };
+  const original = proto.openFile;
+  if (typeof original !== "function") return;
+  let active = true;
+  const { workspace } = plugin.app;
+
+  /** Leaves in the workspace (tabs, sidebars, pop-out windows), not hover previews. */
+  const inWorkspace = (leaf: WorkspaceLeaf) => {
+    let found = false;
+    workspace.iterateAllLeaves((l) => {
+      if (l === leaf) found = true;
+    });
+    return found;
+  };
+
+  const patched = async function (this: WorkspaceLeaf, file: TFile, openState?: OpenViewState): Promise<void> {
+    if (active && isEnabled() && file?.extension === "pdf" && inWorkspace(this)) {
+      const existing = workspace
+        .getLeavesOfType(viewType)
+        .find((l) => l !== this && (l.view as { file?: TFile | null }).file?.path === file.path);
+      if (existing) {
+        await workspace.revealLeaf(existing);
+        const subpath = (openState?.eState as { subpath?: unknown } | undefined)?.subpath;
+        if (typeof subpath === "string" && subpath) existing.view.setEphemeralState({ subpath });
+        // A tab opened just for this link (Ctrl/Cmd-click) would stay empty.
+        if (this.view.getViewType() === "empty") this.detach();
+        return;
+      }
+    }
+    return original.call(this, file, openState);
+  };
+
+  proto.openFile = patched;
+  plugin.register(() => {
+    active = false;
+    // Restore only if no other plugin wrapped it after us; otherwise our wrapper stays as a pass-through.
+    if (proto.openFile === patched) proto.openFile = original;
+  });
+}
