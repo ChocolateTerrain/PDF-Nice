@@ -118,7 +118,7 @@ try {
     document.getSelection().removeAllRanges();
     window.viewer.setHighlights(new Map([[1, [{ id: "h1", selection: sel, color: "rgb(255,0,0)" }]]]));
   }, info.selection);
-  const hl = await page.$$eval('.pdfnice-page[data-page="1"] .pdfnice-highlight', (els) =>
+  const hl = await page.$$eval('.pdfnice-page[data-page="1"] .pdfnice-highlight:not(.is-held)', (els) =>
     els.map((e) => e.getBoundingClientRect().toJSON()),
   );
   const spanRect = await page.evaluate(
@@ -223,6 +223,72 @@ try {
     [1, 2].map((p) => document.querySelectorAll(`.pdfnice-page[data-page="${p}"] .pdfnice-highlight.is-flash`).length),
   );
   check("cross-page link flashes both pages", flashes[0] >= 1 && flashes[1] >= 1, JSON.stringify(flashes));
+
+  // Selected text stays marked when focus moves to a text field (stands in for a note).
+  const held = () => page.$$eval(".pdfnice-highlight.is-held", (els) => els.length);
+  const settle = () => new Promise((r) => setTimeout(r, 200));
+  const dragLine = async () => {
+    const r = await page.evaluate(() => {
+      const s = Array.from(document.querySelectorAll('.pdfnice-page[data-page="1"] [data-idx]')).find((e) =>
+        e.textContent.startsWith("Pack my"),
+      );
+      return s.getBoundingClientRect().toJSON();
+    });
+    await page.mouse.move(r.x + 3, r.y + r.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(r.x + r.width * 0.6, r.y + r.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await settle();
+  };
+  const clickEmptySpot = async () => {
+    const r = await page.$eval('.pdfnice-page[data-page="1"]', (e) => e.getBoundingClientRect().toJSON());
+    await page.mouse.click(r.x + r.width / 2, r.y + r.height * 0.6);
+    await settle();
+  };
+  await page.evaluate(() => {
+    window.viewer.setHighlights(new Map());
+    window.viewer.setScale(0.8);
+    window.viewer.scrollToPage(1);
+  });
+  await new Promise((r) => setTimeout(r, 800));
+  await dragLine();
+  const picked = await page.evaluate(() => window.viewer.getSelectionInfo());
+  check("no stand-in while really selected", !!picked && (await held()) === 0, JSON.stringify(picked?.text));
+  await page.click("#subpath");
+  await page.keyboard.type("writing a note");
+  await settle();
+  const kept = await page.evaluate(() => ({
+    live: window.viewer.getSelectionInfo(),
+    current: window.viewer.currentSelection(),
+    typed: document.querySelector("#subpath").value,
+  }));
+  check(
+    "selection stays marked while typing elsewhere",
+    (await held()) === 1 && !kept.live && kept.current?.text === picked.text && kept.typed.includes("writing a note"),
+    JSON.stringify(kept.current),
+  );
+  await page.screenshot({ path: path.join(screenshotDir, "5-kept-selection.png") });
+
+  await page.evaluate(() => window.viewer.setScale(0.7));
+  await new Promise((r) => setTimeout(r, 800));
+  check("kept selection survives zoom", (await held()) === 1);
+
+  await clickEmptySpot();
+  const afterClick = await page.evaluate(() => window.viewer.currentSelection());
+  check("click in the PDF clears it", (await held()) === 0 && !afterClick);
+
+  await dragLine();
+  await page.evaluate(() => window.viewer.setScale(0.6));
+  await new Promise((r) => setTimeout(r, 800));
+  const zoomed = await page.evaluate(() => window.viewer.currentSelection()?.text);
+  check("real selection survives zoom", (await held()) === 1 && zoomed?.startsWith("Pack"), JSON.stringify(zoomed));
+
+  await page.evaluate(() => {
+    const s = window.viewer.currentSelection();
+    window.viewer.setHighlights(new Map([[s.page, [{ id: "h2", selection: s.selection, color: "rgb(255,208,0)" }]]]));
+  });
+  const replaced = await page.$$eval(".pdfnice-highlight:not(.is-flash)", (els) => els.length);
+  check("a saved highlight replaces it", (await held()) === 0 && replaced === 1, String(replaced));
 
   check("no page errors", errors.length === 0, errors.join(" | "));
 } finally {

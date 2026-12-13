@@ -77,6 +77,17 @@ const FALLBACK_GLYPHS: Record<string, string> = {
   "maximize": "⤢",
 };
 
+/** Drawn by the viewer itself (link flash, kept selection): not clickable, not a saved highlight. */
+const FLASH_ID = "flash:";
+const HELD_ID = "held:";
+const isTransient = (spec: HighlightSpec) => spec.id.startsWith(FLASH_ID) || spec.id.startsWith(HELD_ID);
+
+const sameSelection = (a: PdfSelection, b: PdfSelection) =>
+  a.beginIndex === b.beginIndex &&
+  a.beginOffset === b.beginOffset &&
+  a.endIndex === b.endIndex &&
+  a.endOffset === b.endOffset;
+
 function clamp(n: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, n));
 }
@@ -205,6 +216,7 @@ class PageView {
       end.className = "endOfContent";
       container.append(end);
 
+      this.viewer.beforeTextLayerRemoved(this);
       this.textLayer?.cancel();
       this.textLayer = textLayer;
       this.textLayerEl.replaceWith(container);
@@ -227,6 +239,7 @@ class PageView {
 
   /** Frees the canvas and text layer, e.g. when the page is far off screen. */
   unrender(): void {
+    this.viewer.beforeTextLayerRemoved(this);
     this.cancel();
     this.textLayer?.cancel();
     this.textLayer = null;
@@ -263,7 +276,8 @@ class PageView {
         div.style.width = `${r.width * 100}%`;
         div.style.height = `${r.height * 100}%`;
         div.style.backgroundColor = spec.color;
-        if (spec.id.startsWith("flash:")) div.classList.add("is-flash");
+        if (spec.id.startsWith(FLASH_ID)) div.classList.add("is-flash");
+        if (spec.id.startsWith(HELD_ID)) div.classList.add("is-held");
         this.highlightLayerEl.append(div);
         return div;
       });
@@ -279,6 +293,7 @@ class PageView {
     // Last drawn wins, matching what is painted on top.
     for (let i = this.boxes.length - 1; i >= 0; i--) {
       const box = this.boxes[i]!;
+      if (isTransient(box.spec)) continue;
       if (box.rects.some((rect) => containsPoint(rect, x, y))) return box;
     }
     return null;
@@ -304,6 +319,10 @@ export class PdfViewer {
   private pageLabels: string[] | null = null;
   private highlights = new Map<number, HighlightSpec[]>();
   private flashes = new Map<number, HighlightSpec[]>();
+  /** The browser's text selection in this viewer, as of the last selectionchange. */
+  private liveSelection: SelectionInfo | null = null;
+  /** A selection the browser dropped (focus went elsewhere) that we keep showing. */
+  private heldSelection: SelectionInfo | null = null;
   private pendingNavigation: [PdfSubpath, NavigateOptions] | null = null;
   private readonly abort = new AbortController();
   private readonly resizeObserver: ResizeObserver;
@@ -388,6 +407,8 @@ export class PdfViewer {
       "pointerdown",
       (e) => {
         this.pointerDownAt = [e.clientX, e.clientY];
+        // A left click in the PDF ends the kept selection. Touch may be a scroll; onClick handles taps.
+        if (e.button === 0 && e.pointerType === "mouse") this.clearKeptSelection();
         // pdf.js trick: while selecting, the endOfContent div covers the page so
         // dragging over gaps between text does not select the whole page.
         const layer = (e.target as Element | null)?.closest?.(".textLayer");
@@ -409,6 +430,7 @@ export class PdfViewer {
       },
       { signal },
     );
+    doc.addEventListener("selectionchange", () => this.onSelectionChange(), { signal });
     this.pagesEl.addEventListener("pointermove", (e) => this.onPointerMove(e), { signal });
     this.pagesEl.addEventListener("click", (e) => this.onClick(e), { signal });
     this.el.addEventListener("contextmenu", (e) => this.opts.onContextMenu?.(e), { signal });
@@ -460,6 +482,8 @@ export class PdfViewer {
   }
 
   closeDocument(): void {
+    this.liveSelection = null;
+    this.heldSelection = null;
     for (const p of this.pages) p.destroy();
     this.pages = [];
     this.pagesEl.replaceChildren();
@@ -707,10 +731,62 @@ export class PdfViewer {
     return { page: first.number, endPage: last.number, selection, text };
   }
 
+  /**
+   * The selection the user sees: the browser's, or the one kept visible after
+   * focus moved elsewhere (e.g. to a note next to the PDF).
+   */
+  currentSelection(): SelectionInfo | null {
+    return this.getSelectionInfo() ?? this.heldSelection;
+  }
+
+  /**
+   * A window has only one text selection, so clicking into a note drops the one
+   * in the PDF. Keep showing it until the user clicks in the PDF, selects
+   * something else there, or a saved highlight covers the same text.
+   */
+  private onSelectionChange(): void {
+    const info = this.getSelectionInfo();
+    const lost = this.liveSelection;
+    this.liveSelection = info;
+    if (info) this.hold(null);
+    else if (lost) this.hold(lost);
+  }
+
+  private clearKeptSelection(): void {
+    this.liveSelection = null;
+    this.hold(null);
+  }
+
+  private hold(info: SelectionInfo | null): void {
+    const previous = this.heldSelection;
+    this.heldSelection = info && !this.isHighlighted(info) ? info : null;
+    if (previous === this.heldSelection) return;
+    const pages = new Set([previous, this.heldSelection].flatMap((i) => (i ? splitAcrossPages(i) : [])).map((s) => s.page));
+    for (const page of pages) this.drawHighlights(page);
+  }
+
+  private isHighlighted(info: SelectionInfo): boolean {
+    return splitAcrossPages(info).every((seg) =>
+      this.highlights.get(seg.page)?.some((h) => sameSelection(h.selection, seg.selection)),
+    );
+  }
+
+  /**
+   * Zooming, resizing and scrolling far away replace a page's text elements,
+   * which would drop or distort a browser selection in them: keep it ourselves.
+   */
+  beforeTextLayerRemoved(page: PageView): void {
+    const live = this.liveSelection;
+    if (!live || !page.textReady || page.number < live.page || page.number > (live.endPage ?? live.page)) return;
+    if (this.pagesEl.querySelector(".textLayer.selecting")) return; // still dragging
+    this.liveSelection = null;
+    this.hold(live);
+    if (this.getSelectionInfo()) this.el.ownerDocument.getSelection()?.removeAllRanges();
+  }
+
   /** The highlight under the pointer, if any (e.g. for a context menu). */
   highlightAt(evt: MouseEvent): HighlightSpec | null {
-    const box = this.pageOf(evt.target as Node)?.hitTest(evt);
-    return box && !box.spec.id.startsWith("flash:") ? box.spec : null;
+    return this.pageOf(evt.target as Node)?.hitTest(evt)?.spec ?? null;
   }
 
   private pageOf(node: Node): PageView | null {
@@ -723,12 +799,14 @@ export class PdfViewer {
   setHighlights(highlights: Map<number, HighlightSpec[]>): void {
     const touched = new Set([...this.highlights.keys(), ...highlights.keys()]);
     this.highlights = highlights;
+    // The kept selection became a real highlight (its pages are in `touched`).
+    if (this.heldSelection && this.isHighlighted(this.heldSelection)) this.heldSelection = null;
     for (const page of touched) this.drawHighlights(page);
   }
 
   /** Shows a selection briefly, e.g. after following a link. */
   flash(page: number, selection: PdfSelection, color: string, duration = 2000): void {
-    const spec: HighlightSpec = { id: `flash:${Date.now()}`, selection, color };
+    const spec: HighlightSpec = { id: `${FLASH_ID}${Date.now()}`, selection, color };
     this.flashes.set(page, [...(this.flashes.get(page) ?? []), spec]);
     this.drawHighlights(page);
     window.setTimeout(() => {
@@ -742,7 +820,10 @@ export class PdfViewer {
   drawHighlights(page: number): void {
     const p = this.pages[page - 1];
     if (!p) return;
-    p.drawHighlights([...(this.highlights.get(page) ?? []), ...(this.flashes.get(page) ?? [])]);
+    const held = (this.heldSelection ? splitAcrossPages(this.heldSelection) : [])
+      .filter((seg) => seg.page === page)
+      .map((seg): HighlightSpec => ({ id: HELD_ID, selection: seg.selection, color: "" })); // colored by CSS
+    p.drawHighlights([...held, ...(this.highlights.get(page) ?? []), ...(this.flashes.get(page) ?? [])]);
     if (this.hovered && !p.boxes.includes(this.hovered)) this.hovered = null;
   }
 
@@ -752,8 +833,8 @@ export class PdfViewer {
     if (box === this.hovered) return;
     this.hovered?.els.forEach((e) => e.classList.remove("is-hovered"));
     this.hovered = box;
-    this.pagesEl.classList.toggle("is-over-highlight", !!box && !box.spec.id.startsWith("flash:"));
-    if (!box || box.spec.id.startsWith("flash:")) return;
+    this.pagesEl.classList.toggle("is-over-highlight", !!box);
+    if (!box) return;
     box.els.forEach((e) => e.classList.add("is-hovered"));
     this.opts.onHighlightHover?.(box.spec, evt, box.els[0]!);
   }
@@ -762,7 +843,8 @@ export class PdfViewer {
     const down = this.pointerDownAt;
     if (down && Math.hypot(evt.clientX - down[0], evt.clientY - down[1]) > 3) return; // a drag, not a click
     if (!this.el.ownerDocument.getSelection()?.isCollapsed) return;
+    this.clearKeptSelection();
     const box = this.pageOf(evt.target as Node)?.hitTest(evt);
-    if (box && !box.spec.id.startsWith("flash:")) this.opts.onHighlightClick?.(box.spec, evt);
+    if (box) this.opts.onHighlightClick?.(box.spec, evt);
   }
 }

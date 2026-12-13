@@ -187,6 +187,14 @@
   opacity: min(1, calc(var(--pdfnice-highlight-opacity) + 0.25));
 }
 
+/* A selection kept visible while you work elsewhere: the color of ::selection below. */
+.pdfnice-highlight.is-held {
+  opacity: 1;
+  border-radius: 0;
+  background: rgba(0, 0, 255, 0.25);
+  background: color-mix(in srgb, var(--text-selection, AccentColor), transparent 30%);
+}
+
 .pdfnice-highlight.is-flash {
   animation: pdfnice-flash 1.2s ease-out;
 }
