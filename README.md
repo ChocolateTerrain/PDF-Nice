@@ -49,6 +49,7 @@ switching leaves with the public API. The viewer runs in a plain browser too
   has an "Import colors from PDF++" button for later.
 - Selected text **stays marked in the PDF** while you write in a note next to it, until you click
   in the PDF or the text becomes a highlight. Copying and picking a color still work on it.
+- Several links to the same text look like one highlight (the color does not get stronger).
 - Right-click a highlight to **change its color** (this rewrites the link in the note) or to open the note.
 - Following a link scrolls to the selection and briefly highlights it. If the PDF is already
   open (e.g. in a side split), the link goes to that tab instead of opening the PDF again;

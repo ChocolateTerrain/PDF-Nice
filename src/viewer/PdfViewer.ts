@@ -262,23 +262,40 @@ class PageView {
     this.highlightsStale = false;
     if (!this.textReady) return;
     const doc = this.el.ownerDocument;
+
+    const measured: { spec: HighlightSpec; rects: Rect[]; area: number }[] = [];
     for (const spec of specs) {
       const rects = selectionRects(this.textLayerEl, this.el, spec.selection);
-      if (!rects.length) {
-        if (this.el.offsetWidth === 0) this.highlightsStale = true;
-        continue;
-      }
+      if (rects.length) measured.push({ spec, rects, area: rects.reduce((sum, r) => sum + r.width * r.height, 0) });
+      else if (this.el.offsetWidth === 0) this.highlightsStale = true;
+    }
+    // Smaller highlights go on top, so one inside a larger one stays visible and clickable.
+    measured.sort((a, b) => b.area - a.area);
+
+    // Boxes are opaque and the group is see-through, so overlapping highlights
+    // (e.g. several links to the same text) do not add up to a stronger color.
+    const group = (cls: string) => {
+      const g = doc.createElement("div");
+      g.className = `pdfnice-highlight-group ${cls}`;
+      this.highlightLayerEl.append(g);
+      return g;
+    };
+    const held = group("is-held");
+    const saved = group("is-saved");
+    const flash = group("is-flash");
+
+    for (const { spec, rects } of measured) {
+      const kind = spec.id.startsWith(HELD_ID) ? "is-held" : spec.id.startsWith(FLASH_ID) ? "is-flash" : "";
+      const parent = kind === "is-held" ? held : kind === "is-flash" ? flash : saved;
       const els = rects.map((r) => {
         const div = doc.createElement("div");
-        div.className = "pdfnice-highlight";
+        div.className = `pdfnice-highlight ${kind}`.trim();
         div.style.left = `${r.left * 100}%`;
         div.style.top = `${r.top * 100}%`;
         div.style.width = `${r.width * 100}%`;
         div.style.height = `${r.height * 100}%`;
         div.style.backgroundColor = spec.color;
-        if (spec.id.startsWith(FLASH_ID)) div.classList.add("is-flash");
-        if (spec.id.startsWith(HELD_ID)) div.classList.add("is-held");
-        this.highlightLayerEl.append(div);
+        parent.append(div);
         return div;
       });
       this.boxes.push({ spec, rects, els });

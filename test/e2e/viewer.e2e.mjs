@@ -290,6 +290,59 @@ try {
   const replaced = await page.$$eval(".pdfnice-highlight:not(.is-flash)", (els) => els.length);
   check("a saved highlight replaces it", (await held()) === 0 && replaced === 1, String(replaced));
 
+  // Colors as painted: several links to the same text must look like one, and text must stay dark.
+  const paint = async (specs) => {
+    await page.mouse.move(5, 5);
+    await page.evaluate((list) => {
+      document.getSelection().removeAllRanges();
+      window.viewer.setHighlights(new Map([[1, list]]));
+    }, specs);
+    await settle();
+    const clip = await page.$eval(".pdfnice-highlight-group.is-saved .pdfnice-highlight", (e) => {
+      const r = e.getBoundingClientRect();
+      return { x: Math.ceil(r.x) + 2, y: Math.ceil(r.y) + 2, width: Math.floor(r.width) - 4, height: Math.floor(r.height) - 4 };
+    });
+    const png = await page.screenshot({ clip, encoding: "base64" });
+    return page.evaluate(async (data) => {
+      const img = new Image();
+      img.src = "data:image/png;base64," + data;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+      const d = ctx.getImageData(0, 0, c.width, c.height).data;
+      const counts = {};
+      let darkest = 255;
+      for (let i = 0; i < d.length; i += 4) {
+        const k = d[i] + "," + d[i + 1] + "," + d[i + 2];
+        counts[k] = (counts[k] ?? 0) + 1;
+        darkest = Math.min(darkest, Math.max(d[i], d[i + 1], d[i + 2]));
+      }
+      return { background: Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0], darkest };
+    }, png);
+  };
+  await page.evaluate(() => window.viewer.setScale(1.5));
+  await new Promise((r) => setTimeout(r, 800));
+  await page.evaluate(() => window.viewer.scrollToPage(1));
+  const spec = (id, color = "rgb(255, 208, 0)", endOffset = 43) => ({
+    id,
+    color,
+    selection: { beginIndex: 2, beginOffset: 0, endIndex: 2, endOffset },
+  });
+  const one = await paint([spec("a")]);
+  const three = await paint([spec("a"), spec("b"), spec("c")]);
+  await page.screenshot({ path: path.join(screenshotDir, "6-three-links.png") });
+  check("three links to the same text look like one", one.background === three.background, JSON.stringify({ one, three }));
+  check("text under a highlight stays dark", one.darkest < 60, String(one.darkest));
+  const top = await page.evaluate((list) => {
+    window.viewer.setHighlights(new Map([[1, list]]));
+    const els = document.querySelectorAll(".pdfnice-highlight-group.is-saved .pdfnice-highlight");
+    return els[els.length - 1].style.backgroundColor;
+  }, [spec("small", "rgb(255, 0, 0)", 9), spec("large")]);
+  check("smaller highlight is drawn on top", top === "rgb(255, 0, 0)", top);
+
   check("no page errors", errors.length === 0, errors.join(" | "));
 } finally {
   await browser.close();
