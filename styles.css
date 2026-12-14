@@ -130,6 +130,7 @@
   --scale-round-y: 1px;
 
   position: relative;
+  isolation: isolate; /* highlights blend with this page only */
   flex: none;
   direction: ltr;
   background: #fff;
@@ -169,26 +170,45 @@
   inset: 0;
   pointer-events: none;
   z-index: 1;
+  /* Must be on the layer: it is a stacking context, so its children cannot
+     blend with the page below. Keeps the text under a highlight black. */
+  mix-blend-mode: multiply;
+}
+
+.pdfnice-invert .pdfnice-highlight-layer {
+  mix-blend-mode: normal;
+}
+
+/* Opacity is on the group, not the boxes: overlapping highlights don't get stronger. */
+.pdfnice-highlight-group {
+  position: absolute;
+  inset: 0;
+  opacity: var(--pdfnice-highlight-opacity);
+}
+
+.pdfnice-highlight-group.is-held {
+  opacity: 1; /* its color is already see-through */
+}
+
+.pdfnice-highlight-group.is-flash {
+  animation: pdfnice-flash 1.2s ease-out;
 }
 
 .pdfnice-highlight {
   position: absolute;
-  opacity: var(--pdfnice-highlight-opacity);
-  mix-blend-mode: multiply;
   border-radius: 2px;
-  transition: opacity 120ms;
-}
-
-.pdfnice-invert .pdfnice-highlight {
-  mix-blend-mode: normal;
+  transition: filter 120ms;
 }
 
 .pdfnice-highlight.is-hovered {
-  opacity: min(1, calc(var(--pdfnice-highlight-opacity) + 0.25));
+  filter: brightness(0.8);
 }
 
-.pdfnice-highlight.is-flash {
-  animation: pdfnice-flash 1.2s ease-out;
+/* A selection kept visible while you work elsewhere: the color of ::selection below. */
+.pdfnice-highlight.is-held {
+  border-radius: 0;
+  background: rgba(0, 0, 255, 0.25);
+  background: color-mix(in srgb, var(--text-selection, AccentColor), transparent 30%);
 }
 
 @keyframes pdfnice-flash {

@@ -118,7 +118,7 @@ try {
     document.getSelection().removeAllRanges();
     window.viewer.setHighlights(new Map([[1, [{ id: "h1", selection: sel, color: "rgb(255,0,0)" }]]]));
   }, info.selection);
-  const hl = await page.$$eval('.pdfnice-page[data-page="1"] .pdfnice-highlight', (els) =>
+  const hl = await page.$$eval('.pdfnice-page[data-page="1"] .pdfnice-highlight:not(.is-held)', (els) =>
     els.map((e) => e.getBoundingClientRect().toJSON()),
   );
   const spanRect = await page.evaluate(
@@ -223,6 +223,125 @@ try {
     [1, 2].map((p) => document.querySelectorAll(`.pdfnice-page[data-page="${p}"] .pdfnice-highlight.is-flash`).length),
   );
   check("cross-page link flashes both pages", flashes[0] >= 1 && flashes[1] >= 1, JSON.stringify(flashes));
+
+  // Selected text stays marked when focus moves to a text field (stands in for a note).
+  const held = () => page.$$eval(".pdfnice-highlight.is-held", (els) => els.length);
+  const settle = () => new Promise((r) => setTimeout(r, 200));
+  const dragLine = async () => {
+    const r = await page.evaluate(() => {
+      const s = Array.from(document.querySelectorAll('.pdfnice-page[data-page="1"] [data-idx]')).find((e) =>
+        e.textContent.startsWith("Pack my"),
+      );
+      return s.getBoundingClientRect().toJSON();
+    });
+    await page.mouse.move(r.x + 3, r.y + r.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(r.x + r.width * 0.6, r.y + r.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await settle();
+  };
+  const clickEmptySpot = async () => {
+    const r = await page.$eval('.pdfnice-page[data-page="1"]', (e) => e.getBoundingClientRect().toJSON());
+    await page.mouse.click(r.x + r.width / 2, r.y + r.height * 0.6);
+    await settle();
+  };
+  await page.evaluate(() => {
+    window.viewer.setHighlights(new Map());
+    window.viewer.setScale(0.8);
+    window.viewer.scrollToPage(1);
+  });
+  await new Promise((r) => setTimeout(r, 800));
+  await dragLine();
+  const picked = await page.evaluate(() => window.viewer.getSelectionInfo());
+  check("no stand-in while really selected", !!picked && (await held()) === 0, JSON.stringify(picked?.text));
+  await page.click("#subpath");
+  await page.keyboard.type("writing a note");
+  await settle();
+  const kept = await page.evaluate(() => ({
+    live: window.viewer.getSelectionInfo(),
+    current: window.viewer.currentSelection(),
+    typed: document.querySelector("#subpath").value,
+  }));
+  check(
+    "selection stays marked while typing elsewhere",
+    (await held()) === 1 && !kept.live && kept.current?.text === picked.text && kept.typed.includes("writing a note"),
+    JSON.stringify(kept.current),
+  );
+  await page.screenshot({ path: path.join(screenshotDir, "5-kept-selection.png") });
+
+  await page.evaluate(() => window.viewer.setScale(0.7));
+  await new Promise((r) => setTimeout(r, 800));
+  check("kept selection survives zoom", (await held()) === 1);
+
+  await clickEmptySpot();
+  const afterClick = await page.evaluate(() => window.viewer.currentSelection());
+  check("click in the PDF clears it", (await held()) === 0 && !afterClick);
+
+  await dragLine();
+  await page.evaluate(() => window.viewer.setScale(0.6));
+  await new Promise((r) => setTimeout(r, 800));
+  const zoomed = await page.evaluate(() => window.viewer.currentSelection()?.text);
+  check("real selection survives zoom", (await held()) === 1 && zoomed?.startsWith("Pack"), JSON.stringify(zoomed));
+
+  await page.evaluate(() => {
+    const s = window.viewer.currentSelection();
+    window.viewer.setHighlights(new Map([[s.page, [{ id: "h2", selection: s.selection, color: "rgb(255,208,0)" }]]]));
+  });
+  const replaced = await page.$$eval(".pdfnice-highlight:not(.is-flash)", (els) => els.length);
+  check("a saved highlight replaces it", (await held()) === 0 && replaced === 1, String(replaced));
+
+  // Colors as painted: several links to the same text must look like one, and text must stay dark.
+  const paint = async (specs) => {
+    await page.mouse.move(5, 5);
+    await page.evaluate((list) => {
+      document.getSelection().removeAllRanges();
+      window.viewer.setHighlights(new Map([[1, list]]));
+    }, specs);
+    await settle();
+    const clip = await page.$eval(".pdfnice-highlight-group.is-saved .pdfnice-highlight", (e) => {
+      const r = e.getBoundingClientRect();
+      return { x: Math.ceil(r.x) + 2, y: Math.ceil(r.y) + 2, width: Math.floor(r.width) - 4, height: Math.floor(r.height) - 4 };
+    });
+    const png = await page.screenshot({ clip, encoding: "base64" });
+    return page.evaluate(async (data) => {
+      const img = new Image();
+      img.src = "data:image/png;base64," + data;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+      const d = ctx.getImageData(0, 0, c.width, c.height).data;
+      const counts = {};
+      let darkest = 255;
+      for (let i = 0; i < d.length; i += 4) {
+        const k = d[i] + "," + d[i + 1] + "," + d[i + 2];
+        counts[k] = (counts[k] ?? 0) + 1;
+        darkest = Math.min(darkest, Math.max(d[i], d[i + 1], d[i + 2]));
+      }
+      return { background: Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0], darkest };
+    }, png);
+  };
+  await page.evaluate(() => window.viewer.setScale(1.5));
+  await new Promise((r) => setTimeout(r, 800));
+  await page.evaluate(() => window.viewer.scrollToPage(1));
+  const spec = (id, color = "rgb(255, 208, 0)", endOffset = 43) => ({
+    id,
+    color,
+    selection: { beginIndex: 2, beginOffset: 0, endIndex: 2, endOffset },
+  });
+  const one = await paint([spec("a")]);
+  const three = await paint([spec("a"), spec("b"), spec("c")]);
+  await page.screenshot({ path: path.join(screenshotDir, "6-three-links.png") });
+  check("three links to the same text look like one", one.background === three.background, JSON.stringify({ one, three }));
+  check("text under a highlight stays dark", one.darkest < 60, String(one.darkest));
+  const top = await page.evaluate((list) => {
+    window.viewer.setHighlights(new Map([[1, list]]));
+    const els = document.querySelectorAll(".pdfnice-highlight-group.is-saved .pdfnice-highlight");
+    return els[els.length - 1].style.backgroundColor;
+  }, [spec("small", "rgb(255, 0, 0)", 9), spec("large")]);
+  check("smaller highlight is drawn on top", top === "rgb(255, 0, 0)", top);
 
   check("no page errors", errors.length === 0, errors.join(" | "));
 } finally {

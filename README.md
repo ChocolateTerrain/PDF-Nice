@@ -27,7 +27,7 @@ API, then the internal view registry, and if that ever changes, it falls back to
 switching leaves with the public API. The viewer runs in a plain browser too
 (`npm run dev:web`), which shows it does not depend on Obsidian.
 
-## Features (v0.3)
+## Features (v0.5)
 
 - Own viewer: lazy page rendering, HiDPI, zoom (buttons, Ctrl+wheel, fit width or page),
   page labels, text selection, optional dark-mode inversion.
@@ -47,6 +47,9 @@ switching leaves with the public API. The viewer runs in a plain browser too
 - **Colors**: right-click a color dot in the toolbar to edit, add or delete colors (also in settings).
   On first run the PDF++ palette is imported, so custom colors in old links still show; settings
   has an "Import colors from PDF++" button for later.
+- Selected text **stays marked in the PDF** while you write in a note next to it, until you click
+  in the PDF or the text becomes a highlight. Copying and picking a color still work on it.
+- Several links to the same text look like one highlight (the color does not get stronger).
 - Right-click a highlight to **change its color** (this rewrites the link in the note) or to open the note.
 - Following a link scrolls to the selection and briefly highlights it. If the PDF is already
   open (e.g. in a side split), the link goes to that tab instead of opening the PDF again;

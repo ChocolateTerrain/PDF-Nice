@@ -204,7 +204,7 @@ export class PdfNiceView extends FileView {
         this.plugin.refreshAppearance();
         // With text selected, copy again in the new color (this is also how
         // auto-copy follows the color you pick).
-        if (this.viewer?.getSelectionInfo()) this.copySelection(color);
+        if (this.viewer?.currentSelection()) this.copySelection(color);
       });
     }
   }
@@ -278,17 +278,19 @@ export class PdfNiceView extends FileView {
   // ------------------------------------------------------------ context menu
 
   private onContextMenu(evt: MouseEvent): void {
-    const info = this.viewer?.getSelectionInfo();
+    const highlight = this.viewer?.highlightAt(evt);
+    const data = highlight?.data as BacklinkData | undefined;
+    // A highlight under the pointer wins over a selection that is only kept visible.
+    const live = this.viewer?.getSelectionInfo();
+    if (!live && highlight && data) {
+      evt.preventDefault();
+      this.highlightMenu(highlight, data).showAtMouseEvent(evt);
+      return;
+    }
+    const info = live ?? this.viewer?.currentSelection();
     if (info) {
       evt.preventDefault();
       this.selectionMenu(info).showAtMouseEvent(evt);
-      return;
-    }
-    const highlight = this.viewer?.highlightAt(evt);
-    const data = highlight?.data as BacklinkData | undefined;
-    if (highlight && data) {
-      evt.preventDefault();
-      this.highlightMenu(highlight, data).showAtMouseEvent(evt);
     }
   }
 
@@ -361,13 +363,13 @@ export class PdfNiceView extends FileView {
   /** After the copy format changes, auto-copy copies the current selection again. */
   private recopyForAutoCopy(): void {
     if (!this.plugin.settings.autoCopy) return;
-    const info = this.viewer?.getSelectionInfo();
+    const info = this.viewer?.currentSelection();
     if (info) this.onSelectionEnd(info);
   }
 
   /** Copies the current selection with the default template. Returns false if nothing is selected. */
   copySelection(color: PaletteColor | null = this.plugin.activeColor(), template = this.plugin.defaultTemplate()): boolean {
-    const info = this.viewer?.getSelectionInfo();
+    const info = this.viewer?.currentSelection();
     if (!info) {
       new Notice("Select some text in the PDF first.");
       return false;
@@ -389,7 +391,7 @@ export class PdfNiceView extends FileView {
 
   /** Inserts the current selection at the cursor of the most recently used note. */
   insertSelectionIntoLastNote(template = this.plugin.defaultTemplate()): boolean {
-    const info = this.viewer?.getSelectionInfo();
+    const info = this.viewer?.currentSelection();
     if (!info) {
       new Notice("Select some text in the PDF first.");
       return false;
